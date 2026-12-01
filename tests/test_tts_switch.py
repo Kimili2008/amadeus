@@ -20,7 +20,7 @@ character_config:
       basic_memory_agent:
         llm_provider: 'openai_compatible_llm'
   tts_config:
-    tts_model: 'edge_tts'
+    tts_model: 'edge_tts'  # revert: 'edge_tts' = Nanami
     # text to speech model options
     edge_tts:
       # doc
@@ -52,6 +52,8 @@ def test_local_keeps_model_and_other_sections():
     }  # fmt: skip
     assert load(out)["tts_preprocessor_config"] == {"remove_special_char": True}
     assert "# text to speech model options" in out and "# comment kept" in out
+    assert "tts_model: 'openai_tts'  # revert: 'edge_tts' = Nanami" in out
+    assert "model: 'kurisu-sbv2'" in out
     assert out.splitlines()[:7] == CONF.splitlines()[:7]
 
 
@@ -101,3 +103,13 @@ def test_cli_tts_use(tmp_path, capsys, monkeypatch):
     assert "amadeus_kurisu.yaml" in out and "Restart OLV" in out and "local TTS server" in out
     assert main(["tts", "use", "api", "--olv-dir", str(olv)]) == 2
     assert main(["tts", "use", "edge", "--olv-dir", str(tmp_path / "nowhere")]) == 2
+
+
+def test_trailing_comment_parsing():
+    from core.tts_switch import _trailing_comment
+
+    assert _trailing_comment(" 'a''b' # c") == "  # c"
+    assert _trailing_comment(' "x\\"y" # d') == "  # d"
+    assert _trailing_comment(" plain # e") == "  # e"
+    assert _trailing_comment(" plain") == ""
+    assert _trailing_comment(" 'v'") == ""

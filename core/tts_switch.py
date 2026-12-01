@@ -71,9 +71,27 @@ def _set(lines: list[str], lo: int, hi: int, indent: int, key: str, value: str) 
     if i is None:
         lines.insert(lo, new)
         return hi + 1
-    comment = re.search(r"\s+#.*$", lines[i].split(":", 1)[1])
-    lines[i] = new + (comment.group(0) if comment and "'" not in comment.group(0) else "")
+    lines[i] = new + _trailing_comment(lines[i].split(":", 1)[1])
     return hi
+
+
+def _trailing_comment(rest: str) -> str:
+    """The `  # ...` part after a YAML scalar value (quotes respected), or ''."""
+    body = rest.lstrip()
+    if body[:1] in ("'", '"'):
+        q, j = body[0], 1
+        while j < len(body):
+            if body[j] == q:
+                if q == "'" and body[j + 1 : j + 2] == "'":
+                    j += 2
+                    continue
+                break
+            j += 2 if q == '"' and body[j] == "\\" else 1
+        tail = body[j + 1 :]
+    else:
+        m = re.search(r"\s#", body)
+        tail = body[m.start() :] if m else ""
+    return "  " + tail.strip() if tail.strip().startswith("#") else ""
 
 
 def desired_values(tts: TTSConfig, backend: str) -> tuple[str, dict[str, str]]:

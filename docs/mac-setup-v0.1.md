@@ -280,6 +280,8 @@ The command rewrites only the `tts_config` block of `~/Developer/Open-LLM-VTuber
 
 For `api`, the key is never written to any file: OLV's conf.yaml gets `api_key: '${TTS_API_KEY}'` (or the variable named in `api_key_env`), which OLV fills in from the environment when it starts. Export the variable in `~/.zshrc`. Providers whose API is not OpenAI-compatible need OLV's own engine for them (for example `fish_api_tts`), configured by hand in OLV.
 
+**Kurisu voice for the `local` backend (third-party, link only).** The voice used during development is the `japanese/` folder of [sehaj-notfound/amadeus-kurisu-voice](https://huggingface.co/sehaj-notfound/amadeus-kurisu-voice) on Hugging Face: a Style-Bert-VITS2 JP-Extra model, licensed CC BY-NC 4.0 by its uploader. It is a third-party model that this project is not affiliated with; use it for personal, non-commercial purposes only and check its model card and licence yourself before downloading. Serve it with any Style-Bert-VITS2 server that exposes an OpenAI-compatible `/v1/audio/speech` endpoint on `127.0.0.1:8880`, then set `tts.local.voice` to one of its style names.
+
 No voice model, voice weights, reference audio or voice ID ships in this repository. Local voice models and provider voice IDs stay on your machine and in your provider account, for personal use only.
 
 ## F. Report back
