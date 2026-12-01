@@ -1,0 +1,49 @@
+# Amadeus core configuration (v0.1).
+# All gatekeeper numbers are set by Kimi; the values below are an initial
+# suggestion, not measured. Relative paths resolve against the repo root.
+
+timezone: Europe/London          # day boundary for the daily cap and log files
+
+paths:
+  data_dir: data                 # runtime only; ignored by git
+  today_file: data/today.json    # copy config/today.example.json here and edit
+  log_dir: data/logs             # speech log: one JSONL file per local day
+  audit_file: data/audit/llm_usage.jsonl
+  persona_dir: persona/kurisu
+
+debounce:
+  window_s: 45                   # set by Kimi; initial suggestion, not measured (plan: 30-60 s)
+  max_wait_s: 120                # starvation guard: a batch is judged at most this long after its first event
+
+calendar:
+  poll_interval_s: 60            # minute-level polling (plan section 3.1)
+  lead_times_min: [10]           # remind this many minutes before an entry starts; set by Kimi
+  stub_file: null                # optional JSON list of entries for the StubCalendar
+
+gatekeeper:
+  manual_dnd: false              # initial state at startup
+  focus_mode: false              # study / Focus mode blocks proactive speech
+  quiet_hours:
+    enabled: true
+    start: "23:30"               # set by Kimi; initial suggestion, not measured
+    end: "07:30"                 # window may cross midnight
+  daily_proactive_cap: 6         # set by Kimi; initial suggestion, not measured
+  min_interval_min: 30           # set by Kimi; initial suggestion, not measured
+  user_speech_bypasses_rules: true      # replying to Kimi is not a reminder
+  user_speech_counts_toward_cap: false  # replies do not use up the daily cap
+
+context:
+  reply_language: zh-CN          # few-shots are English; the model is told to reply in this language
+  log_tail: 20                   # speech-log entries included in the prompt
+  few_shot_limit: null           # null = include all few-shots
+
+validation:
+  max_sentences: 3
+  require_emotion_tag: true
+  raw_log_chars: 500             # raw model text kept in the log on validation failure
+
+llm:
+  config_file: config/llm.yaml
+  max_tokens: 400
+  temperature: null              # null = provider default (some current models reject custom temperature)
+  json_mode: true

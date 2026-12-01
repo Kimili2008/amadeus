@@ -1,0 +1,30 @@
+{
+  "description": "Morning before a lecture: a calendar reminder, a timer, Kimi talking, then Focus mode blocks a later timer.",
+  "start": "2026-12-01T08:40:00+00:00",
+  "end": "2026-12-01T10:30:00+00:00",
+  "tick_s": 15,
+  "calendar": [
+    {"id": "cal-analog-1", "title": "Analog Circuits lecture", "start": "2026-12-01T09:00:00+00:00", "location": "Room 2.14"}
+  ],
+  "timers": [
+    {"at": "2026-12-01T08:50:20+00:00", "label": "pack laptop charger"},
+    {"at": "2026-12-01T10:00:00+00:00", "label": "stretch break"}
+  ],
+  "speech": [
+    {"at": "2026-12-01T09:20:00+00:00", "text": "Quick question: why does negative feedback make an op-amp's gain so stable?"}
+  ],
+  "state": [
+    {"at": "2026-12-01T09:45:00+00:00", "focus_mode": true}
+  ],
+  "today": {
+    "date": "2026-12-01",
+    "schedule": [{"start": "09:00", "end": "10:00", "title": "Analog Circuits lecture", "location": "Room 2.14"}],
+    "open_tasks": [{"title": "Problem sheet 5", "due": "2026-12-03", "course": "Analog Circuits"}],
+    "completed_tasks": [],
+    "notes": []
+  },
+  "fake_responses": [
+    "{\"should_speak\": true, \"message\": \"[neutral] Your Analog Circuits lecture starts in ten minutes in Room 2.14. Take the charger too, unless you enjoy a dead laptop by the second hour.\"}",
+    "```json\n{\"should_speak\": true, \"message\": \"[smirk] Because the closed-loop gain depends almost only on the resistor ratio, not on the op-amp's huge and sloppy open-loop gain. The feedback trades excess gain for precision.\"}\n```"
+  ]
+}

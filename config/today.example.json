@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-01",
+  "schedule": [
+    {"start": "09:00", "end": "10:00", "title": "Analog Circuits lecture", "location": "Engineering Building, Room 2.14"},
+    {"start": "14:00", "end": "15:00", "title": "Western Philosophy seminar", "location": "Arts Building, Room 1.03"}
+  ],
+  "open_tasks": [
+    {"title": "Analog Circuits problem sheet 5 (op-amp feedback)", "due": "2026-12-03", "course": "Analog Circuits"},
+    {"title": "Read Descartes, Meditations I-II", "due": "2026-12-02", "course": "Western Philosophy"}
+  ],
+  "completed_tasks": [
+    {"title": "Review lecture 8 notes", "course": "Analog Circuits"}
+  ],
+  "notes": [
+    "Wants to be in bed before midnight this week."
+  ]
+}

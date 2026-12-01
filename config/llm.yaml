@@ -1,0 +1,37 @@
+# LLM provider configuration (same shape as docs/deeptutor-integration-v0.5.md section 2.1).
+# Switching provider is one line: `active:`. Keys come ONLY from the environment
+# variables named in key_env; never put a key in this file.
+# Model ids below are PLACEHOLDERS: pin each one after checking the provider's
+# current model list. `amadeus check-config` warns while they are placeholders.
+active: gemini            # one-line switch: gemini | anthropic | openai | openrouter
+
+providers:
+  gemini:
+    api: native                     # google-genai SDK (set `api: openai` to use the compat endpoint)
+    base_url: https://generativelanguage.googleapis.com
+    openai_compat_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    key_env: GEMINI_API_KEY         # SDK also reads GOOGLE_API_KEY, which takes precedence if both are set
+    model: <gemini-model-id>
+    pdf: native                     # pages rendered as images + embedded text
+  anthropic:
+    api: native                     # anthropic SDK, Messages API
+    base_url: https://api.anthropic.com   # POST /v1/messages
+    key_env: ANTHROPIC_API_KEY
+    model: <claude-model-id>
+    pdf: native                     # document blocks: base64, URL or Files API
+  openai:
+    api: openai                     # Chat Completions here; Responses API for PDFs later
+    base_url: https://api.openai.com/v1
+    key_env: OPENAI_API_KEY
+    model: <openai-model-id>
+    pdf: native                     # text + page images for vision-capable models
+  openrouter:
+    api: openai                     # OpenAI-compatible fallback
+    base_url: https://openrouter.ai/api/v1
+    key_env: OPENROUTER_API_KEY
+    model: <vendor/model-id>
+    pdf: native_or_parsed           # native if the routed model supports files, else a parser plugin
+    pdf_engine: native              # native | cloudflare-ai (free, text only) | mistral-ocr (paid OCR)
+
+# Optional per-provider keys (defaults shown): timeout_s: 30, max_retries: 0.
+# max_retries stays 0 because the pipeline never retries: a failed call means silence.
