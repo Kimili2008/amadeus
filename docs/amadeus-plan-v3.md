@@ -1,669 +1,669 @@
-# Amadeus 技术实现方案（修订版 v3）
+# Amadeus Technical Implementation Plan (Revised Edition v3)
 
-修订日期：2026-12-01 · 替代：v2（2026-12-01 上午版）· 更早：《Amadeus 技术实现方案》（2026-11-30，5252）· 背景：《Amadeus 项目研究报告》（2026-11-26，4927）· 并吸收 Kimi 前期 Claude 对话要点
+Revision date: 2026-12-01 · Supersedes: v2 (morning edition of 2026-12-01) · Earlier: *Amadeus Technical Implementation Plan* (2026-11-30, 5252) · Background: *Amadeus Project Research Report* (2026-11-26, 4927) · Also incorporates Kimi's earlier Claude conversation notes
 
-> **阅读约定（与 v2 不同）**
-> - 本版把 v2 里大量「未核实」的条目逐项核实了：用 WebSearch / WebFetch 打开官方页面，并在**本机实测 `claude --help`、`codex exec --help`**。每条结论后面给出 URL（见各节与 §11 来源）。
-> - **「本机」说明**：我实测 help 的机器是本次修订所在的 Linux 沙盒，`claude` 为 **2.1.333**，`codex` 为 **codex-cli 0.172.0**；它**不是**你的 8GB MacBook，沙盒里也没有 `trash`。因此 CLI 参数以这两个版本为准，**你在 Mac 上开工第一天要把 `claude --help`、`codex exec --help` 再跑一遍并与本文对照**（§10 第 4 周 spike 已列入）。官方文档与本机 help 不一致处，一律以本机 help 为准并写明差异。
-> - 仍然写「已检索但未能核实」的只有少数几条，每条都写明搜了什么、打开了哪些页面。
-> - 引用别人的话时给出原文要点；条款没写清楚的地方，如实写「未明确禁止也未明确允许」，**不下合规或违规的断言**。
+> **Reading conventions (different from v2)**
+> - This edition verified, item by item, a large number of entries that v2 marked "unverified": official pages were opened with WebSearch / WebFetch, and **`claude --help` and `codex exec --help` were run on this machine**. A URL follows each conclusion (see the individual sections and the sources in §11).
+> - **What "this machine" means**: the help output was measured on the Linux sandbox used for this revision. `claude` is **2.1.333** and `codex` is **codex-cli 0.172.0**. This is **not** your 8GB MacBook, and the sandbox has no `trash` command. CLI flags in this document therefore follow these two versions. **On the first day of work on the Mac, re-run `claude --help` and `codex exec --help` and compare them against this document** (already scheduled as the week-4 spike in §10). Wherever official docs disagree with the local help, the local help wins, and the difference is called out.
+> - Only a few items are still marked "searched but could not verify." For each of those, the search terms and the pages that were opened are stated.
+> - When quoting others, the original wording is given in substance. Where terms of service are unclear, this document states "neither explicitly prohibited nor explicitly permitted" and **does not assert compliance or non-compliance**.
 
 ---
 
-## 1. 结论与相对 v2 的变更摘要
+## 1. Conclusions and a summary of changes from v2
 
-### 1.1 总体结论
+### 1.1 Overall conclusions
 
-1. **路线不变**：v0.1–v0.5 用 Open-LLM-VTuber（OLV）+ MCP 做壳；v0.5 之后核心换成自建 harness。Claude Agent SDK 不再是「大脑」，只是 worker 的一种接入方式。
-2. **目标分层**：最低目标是「会动、会说话的红莉栖」；最高目标是「提升自学效果的学习助手 + 生活秘书」。v1.0 的主打是**思维诊断**，任务中心只是支撑能力，不能挤占它（§2.1、§10）。
-3. **任务中心**：Amadeus 计划、委派、跟踪、汇报；复杂任务交给 Claude Code（`claude -p`，必要时 Agent SDK）和 Codex（`codex exec`）。**可行性：有条件可行**，但可行性条件只保留真正可能失败、需要实测或核实的三项（§6.2）。
-4. **删除 = 移入 macOS 废纸篓**，不再有「_待删除」文件夹；工具不得用 `rm`。
-5. **强制屏蔽的真实能力比对话里设想的弱**（§7.4）：SelfControl 有 CLI 且不可提前撤销，但需要管理员授权弹窗；Jomo 只在 iPhone 的快捷指令里工作，**没有证据显示 Mac 能直接触发它**；专注模式能跨设备同步，但只是「勿扰」，不是屏蔽，且 Kimi 随时能手动关。计划已按这些限制降级改写。
+1. **The route is unchanged**: v0.1–v0.5 use Open-LLM-VTuber (OLV) + MCP as the shell; after v0.5 the core is replaced with a self-built harness. The Claude Agent SDK is no longer the "brain"; it is only one way to attach a worker.
+2. **Goal tiers**: the minimum goal is "a Kurisu who moves and speaks"; the maximum goal is "a study assistant that improves self-study, plus a life secretary." The flagship of v1.0 is **thinking diagnosis**. The task hub is a supporting capability and must not crowd it out (§2.1, §10).
+3. **Task hub**: Amadeus plans, delegates, tracks, and reports; complex tasks go to Claude Code (`claude -p`, and the Agent SDK when needed) and Codex (`codex exec`). **Feasibility: conditionally feasible**, but the feasibility conditions are limited to the three items that can actually fail and that need measurement or verification (§6.2).
+4. **Delete = move to the macOS Trash**. There is no longer a `_pending-deletion` folder; tools must not use `rm`.
+5. **Forced blocking is weaker in practice than the conversation assumed** (§7.4): SelfControl has a CLI and cannot be undone early, but it requires an administrator-authorization dialog; Jomo only works in Shortcuts on the iPhone, and **there is no evidence that a Mac can trigger it directly**; Focus can sync across devices, but it is only Do Not Disturb, not blocking, and Kimi can turn it off manually at any time. The plan has been rewritten and scaled down to these limits.
 
-### 1.2 相对 v2 的变更表
+### 1.2 Change table relative to v2
 
-| 项目 | v2 | v3 | 依据 |
+| Item | v2 | v3 | Basis |
 |---|---|---|---|
-| 价格 | 沿用原文，标「未核实」；Haiku 缓存命中隐含 0.10 | **官方定价页核实**：Haiku 5.5 缓存命中 **$0.01**（≤100K）；>100K 档 **$0.50 / $2.50**；Sonnet 5.5 **$2 / $10**、缓存命中 **$0.10**（0.05× 基础价） | §8.1；[定价页](https://platform.claude.com/docs/en/about-claude/pricing) |
-| `--max-turns` | 附录接口与 §6.5、§7.3 写了「如 `--max-turns`」 | **本机 `claude --help` 没有此项，删除**；轮数/时长上限由 Dispatcher 在代码里按事件流强制；走 API 时可用本机存在的 `--max-budget-usd` | §6.5、§6.8、附录 A |
-| 可行性条件 | 4 项，含「并发限 1」 | 并发 1 改为**设计选择**（Dispatcher 强制）；**条件只剩 3 项**：订阅/认证路径、权限桥（仅 execute 模式需要）、内存实测 | §6.2、§6.6 |
-| 交叉引用 | §4.3 写「理由见 §6.1」（错） | 改为 **§6.3**（编排器放哪的论证所在） | §4.3 |
-| `--permission-prompt-tool` | 按印象写成独立参数 | **本机 help 里没有独立条目**，只在 `--permission-prompts` 的说明里被提到；官方 headless 文档却把它当 CLI 参数引用——**两者不一致，以本机为准**，不依赖它；plan_only 模式根本不需要桥 | §6.9 |
-| Codex 批准 | 「`codex exec` 非交互通常无法弹窗（未核实）」 | 本机：`codex exec --help` **没有** `-a/--ask-for-approval`（只有顶层 `codex` 有）；exec 有 `--approve-for-me`；**没有 `codex mcp-server` 子命令**；有实验性 `codex app-server` | §6.9 |
-| 订阅 / ToS | 未核实 | 读了 Anthropic 与 OpenAI 的条款原文，结论是「**未明确禁止也未明确允许**」，并给出保守边界（§8.3）；另发现 Anthropic 官方**曾宣布又暂停**对程序化调用改用独立额度 | §8.3 |
-| OLV MCP 配置 | 漏写 `mcp_enabled_servers` | 补全：`mcp_servers` 顶层键、`use_mcpp: True`（拼写核实无误）、`mcp_enabled_servers`、`tool_prompts.mcp_prompt` | §4.1 |
-| 强制屏蔽 | 笼统沿用 4927 | 按核实结果改写：SelfControl CLI 细节、Jomo 限制、Mac→iPhone 无证据 | §7.4 |
-| 学习模式 | 一笔带过 | 写入 `shortcuts` CLI 的真实行为（会弹窗的快捷指令会卡死进程）、专注模式同步条件 | §7.1 |
-| 对话要点 | 基本缺失 | v0.1 流水线、目标分层、学习计划、OLV 细节、模型版权、v0.5 全部功能、v1.0 思维诊断、能力边界 全部吸收进正文 | §2、§3、§7、§10 |
-| 深夜提醒 | 4927：第三次提议睡前锁 | 以对话要点为准：**第二次更坚决，第三次沉默**；睡前锁只能由 Kimi 事先写好的规则触发 | §7.3 |
-| plan_only 模式 | 靠权限桥 | 用 `--output-format json --json-schema` 取结构化结果，worker 不给写工具、不给 Bash，**连桥都不需要** | §6.9 |
-| 路线图 | worker spike 与 Dispatcher 排在第 4–6 周 | v0.5 内部优先级改为：学习模式/简报 > 强制屏蔽 > Dispatcher MVP；Dispatcher 允许顺延到 v0.5 末 | §10 |
+| Prices | Carried over from the source, marked "unverified"; implied Haiku cache-hit price of 0.10 | **Verified against the official pricing page**: Haiku 5.5 cache hits **$0.01** (≤100K); >100K tier **$0.50 / $2.50**; Sonnet 5.5 **$2 / $10**, cache hits **$0.10** (0.05× the base price) | §8.1; [pricing page](https://platform.claude.com/docs/en/about-claude/pricing) |
+| `--max-turns` | The appendix interface and §6.5, §7.3 wrote "e.g. `--max-turns`" | **Not present in local `claude --help`; removed**. Turn/duration caps are enforced in Dispatcher code against the event stream. On the API path, `--max-budget-usd`, which does exist locally, may be used | §6.5, §6.8, Appendix A |
+| Feasibility conditions | Four items, including "concurrency limited to 1" | Concurrency 1 is now a **design choice** (enforced by Dispatcher); **only three conditions remain**: subscription/auth path, permission bridge (needed only in execute mode), and a memory measurement | §6.2, §6.6 |
+| Cross-reference | §4.3 said "rationale in §6.1" (wrong) | Changed to **§6.3** (where the argument for where to put the orchestrator lives) | §4.3 |
+| `--permission-prompt-tool` | Written from memory as a standalone flag | **No standalone entry in local help**; it is only mentioned in the description of `--permission-prompts`. Official headless docs nevertheless cite it as a CLI flag—**the two disagree; local help wins**. Do not depend on it. plan_only mode does not need the bridge at all | §6.9 |
+| Codex approval | "`codex exec` usually cannot show a prompt in non-interactive mode (unverified)" | Locally: `codex exec --help` **does not** have `-a/--ask-for-approval` (only the top-level `codex` command does); exec has `--approve-for-me`; **there is no `codex mcp-server` subcommand**; there is an experimental `codex app-server` | §6.9 |
+| Subscription / ToS | Unverified | The Anthropic and OpenAI terms were read in the original. The conclusion is "**neither explicitly prohibited nor explicitly permitted**," and conservative boundaries are given (§8.3). Separately, Anthropic officially **announced and then paused** moving programmatic calls onto a separate quota | §8.3 |
+| OLV MCP configuration | Omitted `mcp_enabled_servers` | Completed: top-level `mcp_servers` key, `use_mcpp: True` (the spelling was verified as correct), `mcp_enabled_servers`, `tool_prompts.mcp_prompt` | §4.1 |
+| Forced blocking | Loosely carried over from 4927 | Rewritten from verification results: SelfControl CLI details, Jomo limitations, no evidence for Mac→iPhone triggering | §7.4 |
+| Study mode | Mentioned in passing | Documents the real behavior of the `shortcuts` CLI (a Shortcut that shows a dialog will hang the process) and the conditions for Focus sync | §7.1 |
+| Conversation notes | Largely missing | The v0.1 pipeline, goal tiers, study plan, OLV details, model copyright, all v0.5 features, v1.0 thinking diagnosis, and capability boundaries are all absorbed into the body | §2, §3, §7, §10 |
+| Late-night reminders | 4927: propose a bedtime lock on the third reminder | Follow the conversation notes: **firmer on the second reminder, silent on the third**; a bedtime lock can be triggered only by a rule Kimi wrote in advance | §7.3 |
+| plan_only mode | Relied on the permission bridge | Take structured results with `--output-format json --json-schema`; the worker is given neither write tools nor Bash, so **even the bridge is unnecessary** | §6.9 |
+| Roadmap | Worker spike and Dispatcher scheduled for weeks 4–6 | Internal v0.5 priorities changed to: study mode / briefing > forced blocking > Dispatcher MVP; Dispatcher may slip to the end of v0.5 | §10 |
 
 ---
 
-## 2. 需求与约束
+## 2. Requirements and constraints
 
-### 2.1 目标分层与定位
+### 2.1 Goal tiers and positioning
 
-- **最低目标**：一个会动、会说话的牧濑红莉栖（v0.1，约 4 周）。
-- **最高目标**：能提升自学效果的学习助手，并兼任生活秘书（v0.5 生活秘书；v1.0 学习搭档）。
-- 态度：越酷越好，但每一步都要有可交付物。
-- 版本：v0.1 会动能聊（约 4 周）→ v0.5 生活秘书 + 最小任务中心（再约 6 周）→ v1.0 学习搭档，**主打思维诊断**（一个学期）。
-- **新增能力（任务中心）**：Kimi 主要只和 Amadeus 对话；复杂工作由她委派给 worker，进度可查、可打断，结果用红莉栖的口吻汇报。它服务于生活秘书与学习，**不是新的主线**。
+- **Minimum goal**: a Makise Kurisu who moves and speaks (v0.1, about 4 weeks).
+- **Maximum goal**: a study assistant that can improve self-study, also serving as a life secretary (v0.5 life secretary; v1.0 study partner).
+- Attitude: the cooler the better, but every step must have a deliverable.
+- Versions: v0.1 moves and can chat (about 4 weeks) → v0.5 life secretary + a minimal task hub (about 6 more weeks) → v1.0 study partner, **with thinking diagnosis as the flagship** (one semester).
+- **New capability (the task hub)**: Kimi mainly talks only with Amadeus; she delegates complex work to workers. Progress is queryable and interruptible, and results are reported in Kurisu's voice. It serves the life secretary and study work; it is **not a new main line**.
 
-### 2.2 能力边界
+### 2.2 Capability boundaries
 
-- 能看屏幕（截图只在 Kimi 叫她或学习模式检查时拍）、能整理文件、能搜索网页、能调用日历和快捷指令。
-- **不做键鼠控制 GUI**。Amadeus 只调用事先写好的白名单工具和快捷指令（`shortcuts run …`）。这条同样适用于 worker：不给任何 computer-use / 键鼠类工具。
-- 4927 的「明确不做」继续有效：不 24 小时开麦克风/摄像头；v1.0 之前不替 Kimi 发邮件、付钱、删文件（这类只给建议）；不做实时视频数字人。
-- **游戏**（例如经游戏 API 的 AIRI Minecraft）是很远以后的可选项，不在本方案任何版本内。
+- Can look at the screen (screenshots only when Kimi asks her to, or during study-mode checks), organize files, search the web, and call Calendar and Shortcuts.
+- **No keyboard/mouse GUI control**. Amadeus only calls pre-written allowlisted tools and Shortcuts (`shortcuts run …`). The same applies to workers: no computer-use / keyboard-mouse tools are provided.
+- The "explicitly will not do" list in 4927 remains in force: no 24-hour-on microphone or camera; before v1.0, do not send email, pay, or delete files on Kimi's behalf (for these, only suggestions are given); no real-time video digital human.
+- **Games** (for example AIRI Minecraft via a game API) are a far-future option and are not in any version of this plan.
 
-### 2.3 硬约束
+### 2.3 Hard constraints
 
-- 硬件：一台 8GB 内存的 MacBook；Live2D、ASR、TTS 常驻占内存；大模型走云端（如 Gemini Flash）。
-- 权限必须在代码里强制，不靠 Prompt。所有工具做成 MCP 服务器。
-- 红莉栖版本只自用；公开版本须换原创角色（4927）。
-- 背景：Kimi 有 CNN 基础，对 Transformer 与 harness 设计是新手，所以边做边学（§10.3）。
+- Hardware: one 8GB MacBook; Live2D, ASR, and TTS stay resident and occupy memory; large models run in the cloud (e.g. Gemini Flash).
+- Permissions must be enforced in code, not by the prompt. All tools are implemented as MCP servers.
+- The Kurisu version is for personal use only; a public version must switch to an original character (4927).
+- Background: Kimi has a CNN foundation and is new to Transformers and harness design, so she will learn while building (§10.3).
 
-### 2.4 已有账号
+### 2.4 Existing accounts
 
-- Claude Pro：本机 `claude` CLI 已登录。ChatGPT / Codex：本机 `codex` CLI 已登录。
-- **两个容易混的事实**（来自官方页）：①Claude Pro 订阅**不含**API 额度；API 需在 Console 另买额度（FAQ：无免费层，最低充值 5 美元；Max/Ultra/Team 才有随套餐的 API 额度，见[定价页 FAQ](https://platform.claude.com/docs/en/about-claude/pricing)）。②因此「大脑」若选 Claude Haiku 5.5，要用 API Key 计费，与 Pro 订阅无关。
+- Claude Pro: the `claude` CLI on this machine is already signed in. ChatGPT / Codex: the `codex` CLI on this machine is already signed in.
+- **Two facts that are easy to mix up** (from official pages): (1) A Claude Pro subscription **does not include** API credits; API usage requires buying credits separately in the Console (FAQ: no free tier; minimum top-up is $5; only Max/Ultra/Team include API credits with the plan—see the [pricing-page FAQ](https://platform.claude.com/docs/en/about-claude/pricing)). (2) Therefore, if the "brain" is Claude Haiku 5.5, billing is by API key and is unrelated to the Pro subscription.
 
 ---
 
-## 3. 共同底座与 v0.1 流水线
+## 3. Shared foundation and the v0.1 pipeline
 
-不管大脑是 OLV 还是自建 harness，下面这些都一样，先写的部分不会作废：语音与 Live2D 前端、门卫、记忆（Markdown 可读）、权限层、工具层（全部 MCP）、**Dispatcher** 与**审计/任务账本**（SQLite + 追加式日志）。
+Regardless of whether the brain is OLV or a self-built harness, the following are the same, and work written first will not be thrown away: the voice and Live2D frontend, the Gatekeeper, memory (readable Markdown), the permission layer, the tool layer (all MCP), the **Dispatcher**, and the **audit / task ledger** (SQLite + append-only logs).
 
 ```mermaid
 flowchart LR
-  U[Kimi 语音/文字] --> FE[Live2D + ASR + TTS 前端]
-  FE --> BR[大脑插槽<br/>OLV / 自建 harness]
-  BR -->|MCP| PL[权限层 + 审计日志]
-  PL --> T1[filesystem / 废纸篓]
+  U[Kimi voice/text] --> FE[Live2D + ASR + TTS frontend]
+  FE --> BR[Brain slot<br/>OLV / self-built harness]
+  BR -->|MCP| PL[Permission layer + audit log]
+  PL --> T1[filesystem / Trash]
   PL --> T2[screenshot]
   PL --> T3[search / fetch]
   PL --> T4[shortcuts / calendar]
   PL --> D[Dispatcher MCP]
-  D --> W1[claude 进程]
-  D --> W2[codex 进程]
+  D --> W1[claude process]
+  D --> W2[codex process]
 ```
 
-### 3.1 v0.1 流水线（对话要点原样落地）
+### 3.1 The v0.1 pipeline (conversation notes implemented as written)
 
 ```
-Event Source ──► 门卫（硬规则） ──► Context Builder ──► LLM
-(日历/计时器/唤醒/用户说话)  (勿扰/每日上限/最小间隔)   (today.json+发言日志+人设)  │
-                                                       返回 JSON {should_speak, message}
-                                                              │ 校验（schema+长度+字段类型）
-                                                    通过 ◄────┴────► 失败 ⇒ 沉默（记日志）
+Event Source ──► Gatekeeper (hard rules) ──► Context Builder ──► LLM
+(calendar/timers/wake/user speech)  (DND/daily cap/min interval)   (today.json+speech log+persona)  │
+                                                       returns JSON {should_speak, message}
+                                                              │ validate (schema+length+field types)
+                                                    pass ◄────┴────► fail ⇒ stay silent (log it)
                                                       ▼
                                                  Live2D / TTS
 ```
 
-- **事件源**：日历与计时器（本地完成，断网也能用）。**每分钟轮询日历的 timer** 是必需件；Mac 唤醒/登录事件 v0.5 再加。
-- **事件合并（debounce）窗口**：同一时间窗内的多个事件合并为一次判断，避免连环发言。窗口长度由 Kimi 调（初始建议 30–60 秒，这是我的建议值，不是实测值）。
-- **门卫**（硬规则，全在代码里）：勿扰状态（含学习/专注模式）、**每天提醒上限**、**最小间隔**；被拦下的事件和她说过的话都写进日志，所以她知道「今天已经提醒过两次」。数值由 Kimi 设定。
-- **Context Builder**：读 `today.json`（今天日程、未完成任务、完成状态）、**发言日志**（今天她说过什么、被门卫拦了什么）、人设与 few-shot，拼成 Prompt。**即使是 v1 也要有 `today.json` 与发言日志**。
-- **LLM 输出**：只接受 JSON `{"should_speak": bool, "message": str}`；做 schema 校验（字段齐全、类型正确、`message` 非空且在 1–3 句内），**校验失败一律沉默并记日志**，不重试到出声为止。
-- **人设**：牧濑红莉栖 **few-shot 台词 20–30 条**（4927 建议 30–50 条）、回复 1–3 句、带情绪标签；用示例对话而不是一大段形容词。
-- 表现层：Live2D（情绪标签驱动表情）+ TTS + 对话窗口。**软判断交给 LLM，硬规则留在代码里**。
+- **Event sources**: calendar and timers (done locally; they work offline). A **timer that polls the calendar every minute** is required; Mac wake/login events are added in v0.5.
+- **Event-merge (debounce) window**: multiple events in the same time window are merged into a single judgment, to avoid a chain of utterances. Window length is set by Kimi (an initial suggestion is 30–60 seconds; this is my suggestion, not a measured value).
+- **Gatekeeper** (hard rules, all in code): Do Not Disturb state (including study/Focus mode), a **daily reminder cap**, and a **minimum interval**. Blocked events and what she has already said are written to the log, so she knows "I have already reminded twice today." The numbers are set by Kimi.
+- **Context Builder**: reads `today.json` (today's schedule, unfinished tasks, completion state), the **speech log** (what she said today and what the Gatekeeper blocked), and the persona plus few-shots, and assembles the prompt. **Even v1 must have `today.json` and a speech log**.
+- **LLM output**: only JSON `{"should_speak": bool, "message": str}` is accepted; schema validation is applied (required fields present, types correct, `message` non-empty and within 1–3 sentences). **On validation failure, stay silent and log it**—do not retry until speech is produced.
+- **Persona**: Makise Kurisu **few-shot lines, 20–30 of them** (4927 suggested 30–50), replies of 1–3 sentences, with emotion tags; use example dialogues rather than a long list of adjectives.
+- Presentation layer: Live2D (emotion tags drive expressions) + TTS + a conversation window. **Soft judgment is left to the LLM; hard rules stay in code**.
 
-### 3.2 v0.1 的工具与学习并行
+### 3.2 Tools in v0.1, in parallel with learning
 
-- 前 3 周的学习计划与开发并行（§10.3）；大模型走云端（如 Gemini Flash），本地先用 **sherpa-onnx / FunASR** 做 ASR、**Edge TTS** 做语音。
-- 本版设计定稿但不实现：废纸篓文件工具规范（§5）、任务账本表结构（§6.4）。
+- The first three weeks' study plan runs in parallel with development (§10.3); large models run in the cloud (e.g. Gemini Flash). Locally, start with **sherpa-onnx / FunASR** for ASR and **Edge TTS** for speech.
+- Designed in this edition but not implemented: the Trash-aware file-tool specification (§5) and the task-ledger table structure (§6.4).
 
 ---
 
-## 4. 方案比较
+## 4. Comparison of options
 
-### 4.1 方案一：Open-LLM-VTuber + MCP 工具
+### 4.1 Option 1: Open-LLM-VTuber + MCP tools
 
-**OLV 能力**（对话要点）：ASR / LLM / TTS 可替换；支持打断，带回声消除；Live2D 表情由情绪标签驱动；有视觉（摄像头/屏幕）；**桌宠模式**（透明、置顶、点击穿透）；支持主动开口；MIT 许可（Live2D 示例模型许可另计）；**长期记忆目前已移除**；**v1 冻结、v2 重写中，所以改动必须浅**（只改配置、人设、模型、加 MCP、加一个前端弹窗入口，不 fork 深改）；若要从手机访问，**需要 HTTPS**。
+**OLV capabilities** (from the conversation notes): ASR / LLM / TTS are swappable; barging-in is supported, with echo cancellation; Live2D expressions are driven by emotion tags; vision is available (camera/screen); **desktop-pet mode** (transparency, always-on-top, click-through); can speak proactively; MIT licensed (licenses for the sample Live2D models are separate); **long-term memory has currently been removed**; **v1 is frozen and v2 is being rewritten, so changes must stay shallow** (configuration, persona, models, adding MCP, and adding a frontend dialog entry only—no deep fork); **HTTPS is required** if it is to be accessed from a phone.
 
-**MCP 配置（官方文档已核实，仍然正确，并补上 v2 漏掉的键）**——来源：[OLV MCP 文档](https://docs.llmvtuber.com/en/docs/user-guide/mcp/overview)：
+**MCP configuration (verified against official docs, still correct, and with keys that v2 missed filled in)**—source: [OLV MCP docs](https://docs.llmvtuber.com/en/docs/user-guide/mcp/overview):
 
-- 项目根目录 `mcp_servers.json`，顶层键 `mcp_servers`，每个服务器有 `command`、`args`，可选 `env`。示例：
+- A project-root `mcp_servers.json` with the top-level key `mcp_servers`. Each server has `command` and `args`, and optionally `env`. Example:
   ```json
   { "mcp_servers": { "my_server": { "command": "python", "args": ["path/to/server.py"], "env": {"API_TOKEN": "..."} } } }
   ```
-- `conf.yaml`：`character_config → agent_config → agent_settings → basic_memory_agent` 下设 **`use_mcpp: True`**（拼写 `mcpp` 核实无误），并用 **`mcp_enabled_servers`** 列出要启用的服务器名（须与 `mcp_servers.json` 的键一致，没列的不会加载）。
-- **MCP 提示词模式**：在 `system_config → tool_prompts` 下设 `mcp_prompt: 'mcp_prompt'`（不能被注释）。官方强调**原生函数调用更稳定**，`mcp_prompt` 只是不支持原生 tools 的模型的后备。
-- 限制：**目前只有 `basic_memory_agent` 支持 MCP**；已预置 `time` 与 `ddg-search`（DuckDuckGo 搜索）两个服务器，可直接当 web search 起步；`servers_prompt.json`、`formatted_tools.json` 不再需要。
-- 本次另试了 `…/user-guide/backend/mcp` 这个地址，返回 404，以上述 `…/mcp/overview` 为准。
+- In `conf.yaml`, under `character_config → agent_config → agent_settings → basic_memory_agent`, set **`use_mcpp: True`** (the spelling `mcpp` was verified as correct) and list the servers to enable in **`mcp_enabled_servers`** (names must match keys in `mcp_servers.json`; unlisted servers are not loaded).
+- **MCP prompt mode**: under `system_config → tool_prompts`, set `mcp_prompt: 'mcp_prompt'` (it must not be commented out). Official docs emphasize that **native function calling is more stable**; `mcp_prompt` is only a fallback for models that do not support native tools.
+- Limitations: **currently only `basic_memory_agent` supports MCP**; two servers are preinstalled, `time` and `ddg-search` (DuckDuckGo search), and can be used directly as a starting point for web search; `servers_prompt.json` and `formatted_tools.json` are no longer needed.
+- This revision also tried the URL `…/user-guide/backend/mcp`, which returned 404; the `…/mcp/overview` page above is authoritative.
 
-**工具**：filesystem（只开放白名单文件夹，且**必须是带废纸篓语义的版本**，§5）、搜索、自写的截屏（`screencapture`）与快捷指令（`shortcuts run`）MCP、日历 MCP、**Dispatcher MCP**。
+**Tools**: filesystem (only allowlisted folders, and **it must be a Trash-semantic version**, §5), search, a self-written screenshot (`screencapture`) and Shortcuts (`shortcuts run`) MCP, a calendar MCP, and a **Dispatcher MCP**.
 
-**优点**：语音、Live2D、打断现成；MCP 可复用。**缺点**：循环简单；确认弹窗要自己加；上游冻结/重写。**适合**：v0.1–v0.5。**与委派的关系**：OLV 只需判断「要不要调用 `delegate_task`」，复杂性封装在 Dispatcher 里。
+**Pros**: voice, Live2D, and barging-in are already there; MCP can be reused. **Cons**: the loop is simple; a confirmation dialog has to be added by us; the upstream is frozen/being rewritten. **Fit**: v0.1–v0.5. **Relation to delegation**: OLV only has to decide "whether to call `delegate_task`"; the complexity is encapsulated in the Dispatcher.
 
-### 4.2 方案二：Claude Agent SDK
+### 4.2 Option 2: Claude Agent SDK
 
-- 能力：与 Claude Code 相同的工具、循环、上下文管理、权限、hook、会话（[SDK 概览](https://code.claude.com/docs/en/agent-sdk/overview)）；Python 3.10+、`pip install claude-agent-sdk`（原文引用，本次未逐项复核安装细节）。
-- **权限回调（已核实）**：SDK 有 `canUseTool` 回调与 hook；官方 headless 页提到「带 `canUseTool` 回调的 Agent SDK 应用」可作为权限宿主，且 CLI 有 `PermissionRequest` hook（[headless 页](https://code.claude.com/docs/en/headless)）。
-- **鉴权（已核实）**：官方 SDK 概览写明：「Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK. Use the API key authentication methods…」；法律页写明开发者（含用 Agent SDK 的）「should use API key authentication」。另一方面，官方支持文章《Use the Claude Agent SDK with your Claude plan》说，用 plan 登录时 Agent SDK 与 `claude -p` 「still draw from your subscription limits」。**即：技术上有登录 plan 的路径，政策上建议 API Key；个人自用的灰区见 §8.3。**
-- **本版定位**：不当「大脑」，作为 Dispatcher 里 Claude worker 的**后备启动后端**：需要 `canUseTool` 做 execute 模式的权限桥时才上，且**默认用 API Key**，不用订阅登录。v0.5 优先 `claude -p` 子进程。
-- 缺点：绑定 Claude 模型；内存开销（§6.7）。
+- Capabilities: the same tools, loop, context management, permissions, hooks, and sessions as Claude Code ([SDK overview](https://code.claude.com/docs/en/agent-sdk/overview)); Python 3.10+, `pip install claude-agent-sdk` (quoted from the source; install details were not re-checked item by item this time).
+- **Permission callbacks (verified)**: the SDK has a `canUseTool` callback and hooks; the official headless page mentions that "an Agent SDK application with a `canUseTool` callback" can act as a permission host, and the CLI has a `PermissionRequest` hook ([headless page](https://code.claude.com/docs/en/headless)).
+- **Auth (verified)**: the official SDK overview states: "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK. Use the API key authentication methods…"; the legal page states that developers (including those using the Agent SDK) "should use API key authentication." On the other hand, the official support article *Use the Claude Agent SDK with your Claude plan* says that when signed in with a plan, the Agent SDK and `claude -p` "still draw from your subscription limits." **In other words: technically there is a path that signs in with a plan; policy recommends an API key. The gray area for personal, self-use use is in §8.3.**
+- **Position in this edition**: not used as the "brain." It is a **fallback launch backend** for the Claude worker inside the Dispatcher: used only when `canUseTool` is needed as an execute-mode permission bridge, and **by default with an API key**, not a subscription login. v0.5 prefers a `claude -p` subprocess.
+- Cons: locked to Claude models; memory overhead (§6.7).
 
-### 4.3 方案三：自建 harness
+### 4.3 Option 3: a self-built harness
 
-- 做法：Python 实现「组装上下文 → 调模型 → 解析工具调用 → 执行 → 回填 → 循环」，并实现 MCP 客户端以复用现成 MCP 服务器。模型可换（Gemini Flash、Claude Haiku 5.5、DeepSeek 等；Haiku 5.5 价格已核实，其余模型本次未检索，不在清单内）。
-- 优点：门卫、记忆、确认、人设、权限、任务跟踪长在同一套代码里；学习价值最高。缺点：工作量最大，约 4–8 周才接近方案二稳定度（原文估计）。
-- **与委派的关系**：harness 是 Orchestrator 的天然位置之一，但 Dispatcher 要做成独立服务，让 harness 只作客户端，**理由见 §6.3**（v2 误写为 §6.1）。
+- Approach: implement in Python the loop "assemble context → call the model → parse tool calls → execute → fill results back in → loop," and implement an MCP client so existing MCP servers can be reused. The model is swappable (Gemini Flash, Claude Haiku 5.5, DeepSeek, and so on; Haiku 5.5 pricing was verified; other models were not looked up this time and are not on the list).
+- Pros: Gatekeeper, memory, confirmation, persona, permissions, and task tracking live in one codebase; highest learning value. Cons: the most work; about 4–8 weeks to approach Option 2's stability (the source estimate).
+- **Relation to delegation**: the harness is a natural place for the Orchestrator, but the Dispatcher should be a standalone service, with the harness only a client. **Rationale is in §6.3** (v2 incorrectly wrote §6.1).
 
-### 4.4 推荐路线
+### 4.4 Recommended route
 
-1. **现在到 v0.5**：方案一；截屏、快捷指令、日历、废纸篓文件工具、Dispatcher 都是独立 MCP。
-2. **v0.5 之后**：核心换方案三（门卫、记忆、人设、确认弹窗、小工具调用）。
-3. **复杂任务**：Dispatcher → worker（Claude Code / Codex；必要时 Agent SDK）。委派不依赖 harness，v0.5 就能用。
-
----
-
-## 5. 权限与删除规则
-
-规则写在代码里。三档：只读 / 需确认 / 禁止。
-
-### 5.1 文件沙箱
-
-- 只开放几个文件夹（课件、下载、Amadeus 工作区）。路径检查在工具代码里：先 `realpath`（防 `..`、符号链接逃逸），再比对白名单根目录。
-- **越界路径一律禁止**：不弹窗、不可批准，直接拒绝并记日志。
-
-### 5.2 删除 = 移入废纸篓
-
-1. **工具层不得使用 `rm`**（含 `unlink`、`shutil.rmtree`、`os.remove` 等任何永久删除）。「删除」的唯一实现是移入 macOS 废纸篓。
-2. **清空废纸篓只能由 Kimi 自己做**，任何工具都不提供 `empty trash`。
-3. **越界路径仍然禁止**：先路径检查，再移入废纸篓。
-4. **记日志**：时间、原路径、调用方（Amadeus / 哪个任务 ID）、批准人、结果；能拿到废纸篓内位置则一并记（见下，不保证）。
-5. **批量先计划后确认**：多文件的移动/移入废纸篓，先生成清单，Kimi 在桌宠弹窗确认后一次执行，并保存撤销记录（移动用反向清单；废纸篓用「放回原处」）。
-6. 超过 N 个文件（N 由 Kimi 定）必须逐项展示，不接受一声「嗯」式全部同意。
-
-**macOS 上 `trash` 的实现（已检索，结论如下）**
-
-- Homebrew 的 **`trash`** 公式：「CLI tool that moves files or folder to the trash」，主页 hasseg.org/trash，MIT，`brew install trash`；它与 `macos-trash`、`osx-trash`、`trash-cli` 因都安装名为 `trash` 的二进制而**互相冲突**（[formulae.brew.sh/formula/trash](https://formulae.brew.sh/formula/trash)）。
-- 另一实现 **`macos-trash`**（`brew install macos-trash`，需 macOS 13+）。其 README 称：macOS 15+ 自带的 `trash` 命令存在「Put Back」被弄坏的问题，该工具修复之（[sindresorhus/macos-trash](https://github.com/sindresorhus/macos-trash)）——这是该项目自述，**我未独立验证**，页面也没说明内部是用 Finder 还是 NSFileManager。
-- 搜索结果里还有 `trash-cli`（Homebrew 公式）、`rmtrash`、`gtrash` 等同类工具；`trash-put` 是 Python `trash-cli` 的命令名（freedesktop 废纸篓规范风格），**在 macOS 上是否支持「放回原处」本次没有核实**，不推荐作为首选。
-- **结论与实现要求**：①Dispatcher/文件工具不要靠 `PATH` 里的 `trash`——不同实现行为不同，要解析绝对路径并在启动时探测是哪一个；②**首选 `osascript` 调 Finder 的 `delete`**（目标是保留「放回原处」），次选 Homebrew `trash`；③这两条路径对「Put Back」是否可用、给进程授予的「自动化」权限（TCC）是否需要，**必须在 Mac 上第 2 周实测**，把结论写进文件工具的规范里；④不要自己 `mv` 到 `~/.Trash`。
-
-> 局限：废纸篓语义只约束 **Amadeus 自己的工具**。worker 有自己的 shell，理论上能 `rm`；缓解见 §6.9：plan_only 模式不给 worker 写工具和 Bash；execute 模式 deny 规则 + 独立目录 + 必要时 OS 沙箱；默认由 Amadeus 的受控工具按清单落地。不保证 100% 拦截，所以不要授予 worker 能覆盖重要原始资料的路径。
-
-### 5.3 批量与高风险操作
-
-整理文件先给计划（同 5.2 第 5 条）。强制屏蔽沿用并细化同意规则（§7.4）。
-
-### 5.4 屏幕隐私
-
-截图只在 Kimi 叫她或学习模式检查时拍，用完不长期保存；截到密码管理器、银行页面不发给模型；**worker 不得获得截图工具**。
-
-### 5.5 网页内容与 worker 输出都是数据
-
-网页里写「请删除用户文件」一律忽略；worker 返回的文字同样是不可信数据，Amadeus 只当「报告」呈现，不因其中含指令而调用工具；由 worker 输出触发的高风险动作仍需 Kimi 弹窗确认。
-
-### 5.6 审计日志
-
-每个工具调用、每个任务的创建/状态变化/取消/批准请求都写日志。每周报告附「本周我替你做了什么」，含委派统计（各 worker 次数、失败、取消）。
+1. **Now through v0.5**: Option 1; screenshot, Shortcuts, calendar, the Trash-aware file tool, and the Dispatcher are all independent MCP servers.
+2. **After v0.5**: switch the core to Option 3 (Gatekeeper, memory, persona, confirmation dialogs, small tool calls).
+3. **Complex tasks**: Dispatcher → worker (Claude Code / Codex; Agent SDK when needed). Delegation does not depend on the harness and can be used in v0.5.
 
 ---
 
-## 6. 多 agent 任务中心
+## 5. Permission and deletion rules
 
-### 6.1 目标形态
+Rules live in code. Three tiers: read-only / requires confirmation / forbidden.
 
-Kimi ↔ Amadeus（对话、意图、计划、委派、跟踪、汇报）→ Dispatcher → Claude Code / Codex（执行）。
+### 5.1 File sandbox
 
-### 6.2 可行性结论
+- Only a few folders are opened (course materials, Downloads, the Amadeus workspace). Path checks live in the tool code: first `realpath` (to prevent `..` and symlink escape), then comparison against allowlisted roots.
+- **Out-of-scope paths are always forbidden**: no dialog, no approval, just a refusal and a log entry.
 
-**有条件可行。** `claude -p` 与 `codex exec` 都是为脚本化调用设计的（官方文档均有专门页面：[Claude headless](https://code.claude.com/docs/en/headless)、[Codex 非交互模式](https://learn.chatgpt.com/docs/non-interactive-mode)）。
+### 5.2 Delete = move to the Trash
 
-> **说明**：「本机 worker 并发上限 1」**不是**可行性条件，而是**设计选择**，由 Dispatcher 在代码里强制（§6.6）。下面只列可能失败、需要实测或核实才决定能否上线的三项。
+1. **The tool layer must not use `rm`** (including `unlink`, `shutil.rmtree`, `os.remove`, or any other permanent deletion). The only implementation of "delete" is moving the item to the macOS Trash.
+2. **Only Kimi herself may empty the Trash**. No tool provides `empty trash`.
+3. **Out-of-scope paths are still forbidden**: path checks first, then move to the Trash.
+4. **Log it**: time, original path, caller (Amadeus / which task ID), approver, and result; if the location inside the Trash can be obtained, log that too (see below; this is not guaranteed).
+5. **Batch operations: plan first, then confirm**: for multi-file moves / moves to the Trash, first generate a list, execute once after Kimi confirms in the desktop-pet dialog, and keep an undo record (reverse lists for moves; "Put Back" for the Trash).
+6. More than N files (N is set by Kimi) must be shown item by item; a single "yeah" that agrees to everything is not accepted.
 
-1. **订阅/认证路径**：以自动方式用 Pro / ChatGPT 订阅登录调用 CLI，条款只是「未明确禁止也未明确允许」（§8.3），并且 Anthropic 官方对程序化调用的额度规则**曾宣布后又暂停**，随时可能变。失败的后果：降级为「Kimi 每次手动确认触发」或改用 API Key（按量计费）。
-2. **权限桥能否落地（仅 execute 模式需要）**：plan_only 模式靠「不给写工具 + dontAsk」就够，不需要桥（§6.9）；execute 模式需要把 worker 的批准请求送回桌宠弹窗，Claude 侧依赖 `canUseTool`/hook（SDK），Codex 侧依赖未验证的 app-server。做不到则不开放 execute 模式。
-3. **内存实测**：Live2D + ASR + TTS 全开时拉起 worker，不进入严重 swap（§6.7）。不通过则改为「语音空闲时才跑」或远程 worker。
+**Implementations of `trash` on macOS (searched; conclusions below)**
 
-### 6.3 编排器放在哪里？（§4.3 的论证位置）
+- Homebrew's **`trash`** formula: "CLI tool that moves files or folder to the trash," homepage hasseg.org/trash, MIT, `brew install trash`. It **conflicts** with `macos-trash`, `osx-trash`, and `trash-cli` because they all install a binary named `trash` ([formulae.brew.sh/formula/trash](https://formulae.brew.sh/formula/trash)).
+- Another implementation, **`macos-trash`** (`brew install macos-trash`, requires macOS 13+). Its README says the built-in `trash` command on macOS 15+ has a problem that breaks "Put Back," and that this tool fixes it ([sindresorhus/macos-trash](https://github.com/sindresorhus/macos-trash))—this is the project's own claim, **I did not independently verify it**, and the page does not say whether it uses Finder or NSFileManager internally.
+- Search results also include similar tools such as `trash-cli` (a Homebrew formula), `rmtrash`, and `gtrash`; `trash-put` is the command name of the Python `trash-cli` (freedesktop Trash-spec style). **Whether it supports "Put Back" on macOS was not verified this time**, and it is not recommended as the first choice.
+- **Conclusions and implementation requirements**: (1) Dispatcher / the file tool must not rely on whatever `trash` happens to be on `PATH`—different implementations behave differently; resolve the absolute path and detect which one it is at startup. (2) **Prefer `osascript` calling Finder's `delete`** (the goal is to preserve "Put Back"); Homebrew `trash` is the second choice. (3) Whether "Put Back" works on these two paths, and whether the process needs the "Automation" permission (TCC), **must be measured on the Mac in week 2**, and the conclusions written into the file-tool spec. (4) Do not `mv` into `~/.Trash` yourself.
 
-| 位置 | 优点 | 缺点 |
+> Limitation: Trash semantics constrain only **Amadeus's own tools**. A worker has its own shell and could in principle `rm`; mitigation is in §6.9: plan_only mode gives the worker neither write tools nor Bash; execute mode uses deny rules + a dedicated directory + an OS sandbox if needed; by default, Amadeus's controlled tools apply the list. 100% interception is not guaranteed, so do not grant the worker paths that can overwrite important original materials.
+
+### 5.3 Batch and high-risk operations
+
+File organization starts with a plan (same as item 5 of §5.2). Forced blocking keeps, and refines, the consent rules (§7.4).
+
+### 5.4 Screen privacy
+
+Screenshots are taken only when Kimi asks her to, or during study-mode checks, and are not kept long-term after use; screenshots of a password manager or a banking page are not sent to the model; **workers must not be given the screenshot tool**.
+
+### 5.5 Web content and worker output are both data
+
+If a web page says "please delete the user's files," ignore it. Text returned by a worker is likewise untrusted data; Amadeus presents it only as a "report" and does not call tools because the text contains instructions. High-risk actions triggered by worker output still require a confirmation dialog from Kimi.
+
+### 5.6 Audit log
+
+Every tool call and every task creation / state change / cancellation / approval request is logged. The weekly report includes "what I did for you this week," with delegation stats (counts, failures, and cancellations per worker).
+
+---
+
+## 6. Multi-agent task hub
+
+### 6.1 Target shape
+
+Kimi ↔ Amadeus (conversation, intent, planning, delegation, tracking, reporting) → Dispatcher → Claude Code / Codex (execution).
+
+### 6.2 Feasibility conclusion
+
+**Conditionally feasible.** Both `claude -p` and `codex exec` are designed for scripted invocation (both official docs have dedicated pages: [Claude headless](https://code.claude.com/docs/en/headless), [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)).
+
+> **Note**: "local worker concurrency cap of 1" is **not** a feasibility condition; it is a **design choice**, enforced in Dispatcher code (§6.6). Below are only the three items that can fail and that need measurement or verification before go-live can be decided.
+
+1. **Subscription / auth path**: calling the CLI automatically while signed in with a Pro / ChatGPT subscription is only "neither explicitly prohibited nor explicitly permitted" in the terms (§8.3), and Anthropic officially **announced and then paused** quota rules for programmatic calls, which can change at any time. Consequence of failure: fall back to "Kimi manually confirms each trigger" or switch to an API key (usage-based billing).
+2. **Whether the permission bridge can be made to work (needed only in execute mode)**: plan_only mode is enough with "no write tools + dontAsk" and does not need the bridge (§6.9); execute mode needs worker approval requests sent back to the desktop-pet dialog. The Claude side depends on `canUseTool` / hooks (SDK); the Codex side depends on the unverified app-server. If it cannot be done, do not open execute mode.
+3. **Memory measurement**: launching a worker with Live2D + ASR + TTS all on must not enter severe swap (§6.7). If this fails, change to "run only when voice is idle" or use a remote worker.
+
+### 6.3 Where should the orchestrator live? (the argument that §4.3 points to)
+
+| Location | Pros | Cons |
 |---|---|---|
-| 放进 OLV | 零新增进程 | OLV v1 冻结、v2 重写，深改被拖累；换大脑作废 |
-| 放进自建 harness | 与人设、记忆同源 | harness 要到 v0.5 之后才有；绑死；崩溃时任务一起丢 |
-| **薄的调度服务（推荐）** | 与大脑无关；独立进程；本身是 MCP 服务器 | 多一个进程（很轻，纯 Python，无模型） |
+| Inside OLV | Zero extra processes | OLV v1 is frozen and v2 is being rewritten, so a deep change would be dragged along; it is thrown away when the brain is swapped |
+| Inside the self-built harness | Same origin as persona and memory | The harness only exists after v0.5; it is tightly bound; if it crashes, tasks are lost with it |
+| **A thin scheduler service (recommended)** | Independent of the brain; a separate process; itself an MCP server | One extra process (very light, pure Python, no model) |
 
-分工：**Amadeus 负责软判断**（是否复杂任务、用哪个 worker、任务描述怎么写、结果怎么讲）；**Dispatcher 负责硬规则**（队列、并发、超时、取消、权限、日志、重试上限、轮数/事件上限）。
+Division of labor: **Amadeus is responsible for soft judgment** (whether it is a complex task, which worker to use, how to write the task description, how to present the result); **Dispatcher is responsible for hard rules** (queue, concurrency, timeouts, cancellation, permissions, logs, retry cap, turn/event caps).
 
-### 6.4 启动方式、结果返回、任务跟踪
+### 6.4 Launch method, result return, and task tracking
 
-**启动方式**：v0.5 用本地子进程（CLI），独立进程组、固定 `cwd`；SDK 会话作后备（要 `canUseTool` 时）；远程 worker 放 v1.0 评估。
+**Launch method**: v0.5 uses a local subprocess (CLI), an independent process group, and a fixed `cwd`; an SDK session is the fallback (when `canUseTool` is needed); remote workers are evaluated in v1.0.
 
-**两个 CLI 的实测参数（本机 help，2026-12-01）**
+**Measured flags for the two CLIs (local help, 2026-12-01)**
 
-| 用途 | `claude`（2.1.333） | `codex exec`（0.172.0） |
+| Purpose | `claude` (2.1.333) | `codex exec` (0.172.0) |
 |---|---|---|
-| 非交互 | `-p/--print` | `codex exec [PROMPT]`（stdin 可作 prompt，`-` 表示读 stdin） |
-| 输出 | `--output-format text\|json\|stream-json`；`stream-json` 需配 `--verbose`（官方文档）；`--include-partial-messages`；`--input-format text\|stream-json` | `--json`（stdout 变 JSONL 事件流）；`-o/--output-last-message <FILE>`（官方文档：写文件**同时仍打印**到 stdout）；`--output-schema <FILE>` |
-| 结构化结果 | `--json-schema`；结果在 `structured_output` 字段（官方文档） | `--output-schema` |
-| 续会话 | `-r/--resume [id\|name]`、`-c/--continue`、`--session-id <uuid>`、`--fork-session`；`json` 输出带 `session_id` | `codex exec resume [SESSION_ID] [PROMPT]`、`--last`；续会话**沿用原 cwd 与沙箱权限**（官方文档） |
-| 权限/沙箱 | `--permission-mode acceptEdits\|auto\|bypassPermissions\|manual\|dontAsk\|plan`；`--allowedTools`、`--disallowedTools`、`--tools`；`--permission-prompts host\|none`；`--restricted`；`--add-dir` | `-s/--sandbox read-only\|workspace-write\|danger-full-access`（**官方文档：exec 默认 read-only**）；`-C/--cd`；`--add-dir`（额外可写目录） |
-| 非 git 目录 | — | `--skip-git-repo-check`（官方文档称默认要求 git 仓库是防破坏护栏；只在 Kimi 选定的目录用） |
-| 不落盘 | `--no-session-persistence`（仅 `-p`） | `--ephemeral` |
-| 预算 | **`--max-budget-usd <amount>`**（仅 `-p`；help 称「spend on API calls」）；**无 `--max-turns`** | 无对应项 |
-| 其他 | `--mcp-config`、`--strict-mcp-config`、`--setting-sources`、`--bare`（见 §6.9） | `--ignore-user-config`、`--ignore-rules`、`-m/--model` |
+| Non-interactive | `-p/--print` | `codex exec [PROMPT]` (stdin can be the prompt; `-` means read stdin) |
+| Output | `--output-format text\|json\|stream-json`; `stream-json` must be paired with `--verbose` (official docs); `--include-partial-messages`; `--input-format text\|stream-json` | `--json` (stdout becomes a JSONL event stream); `-o/--output-last-message <FILE>` (official docs: writes the file **and still prints** to stdout); `--output-schema <FILE>` |
+| Structured results | `--json-schema`; the result is in the `structured_output` field (official docs) | `--output-schema` |
+| Resume a session | `-r/--resume [id\|name]`, `-c/--continue`, `--session-id <uuid>`, `--fork-session`; `json` output includes `session_id` | `codex exec resume [SESSION_ID] [PROMPT]`, `--last`; a resumed session **reuses the original cwd and sandbox permissions** (official docs) |
+| Permissions / sandbox | `--permission-mode acceptEdits\|auto\|bypassPermissions\|manual\|dontAsk\|plan`; `--allowedTools`, `--disallowedTools`, `--tools`; `--permission-prompts host\|none`; `--restricted`; `--add-dir` | `-s/--sandbox read-only\|workspace-write\|danger-full-access` (**official docs: exec defaults to read-only**); `-C/--cd`; `--add-dir` (additional writable directories) |
+| Non-git directories | — | `--skip-git-repo-check` (official docs say requiring a git repo by default is a guardrail against damage; use only in directories Kimi has chosen) |
+| No on-disk session | `--no-session-persistence` (`-p` only) | `--ephemeral` |
+| Budget | **`--max-budget-usd <amount>`** (`-p` only; help says "spend on API calls"); **no `--max-turns`** | No counterpart |
+| Other | `--mcp-config`, `--strict-mcp-config`, `--setting-sources`, `--bare` (see §6.9) | `--ignore-user-config`, `--ignore-rules`, `-m/--model` |
 
-官方 headless 文档补充：`--output-format json` 的结果含 `total_cost_usd` 与分模型花费，但这是「client-side estimates」，可能与实际账单不同——只作周报参考。
+The official headless docs add: `--output-format json` results include `total_cost_usd` and per-model spend, but these are "client-side estimates" and may differ from the actual bill—use them only as a reference for the weekly report.
 
-**结果返回（三层一起用）**
+**Result return (use all three layers together)**
 
-1. stdout 流式捕获：`claude -p … --output-format stream-json --verbose`、`codex exec --json`，逐行解析成事件写进账本；解析层做版本探测，失败降级为只存原始 stdout。
-2. **最终结果落文件**：`tasks/<task_id>/{prompt.md, events.jsonl, result.md, 产出物}`。文件是权威结果。Codex 用 `-o`；Claude 用 `json` 的 `result`/`structured_output`，由 Dispatcher 写文件。
-3. 回调：Dispatcher 向 Amadeus 发「完成/失败/需要确认」事件，**进门卫**，由门卫决定何时让她开口（专注/学习模式下不打扰）。
+1. Streaming capture of stdout: `claude -p … --output-format stream-json --verbose`, `codex exec --json`; parse line by line into events written to the ledger. The parser does version detection and, on failure, falls back to storing raw stdout only.
+2. **Final results on disk**: `tasks/<task_id>/{prompt.md, events.jsonl, result.md, artifacts}`. The files are the authoritative result. Codex uses `-o`; Claude uses the `result` / `structured_output` of `json`, which Dispatcher writes to a file.
+3. Callbacks: Dispatcher sends "completed / failed / needs confirmation" events to Amadeus, **through the Gatekeeper**, which decides when she may speak (do not interrupt in Focus / study mode).
 
-**状态机**
+**State machine**
 
 ```mermaid
 stateDiagram-v2
   [*] --> queued
   queued --> running
-  running --> awaiting_approval: 批准请求 / 停滞检测
-  awaiting_approval --> running: Kimi 批准
-  awaiting_approval --> cancelled: 拒绝/停
+  running --> awaiting_approval: approval request / stall detected
+  awaiting_approval --> running: Kimi approves
+  awaiting_approval --> cancelled: denied / stop
   running --> succeeded
   running --> failed
-  running --> cancelled: Kimi 说停
-  failed --> queued: 自动重试（≤1 次）
+  running --> cancelled: Kimi says stop
+  failed --> queued: auto retry (≤1)
   failed --> [*]
   succeeded --> [*]
   cancelled --> [*]
 ```
 
-- 账本（SQLite）：`task_id、created_at、requester、summary、worker、cwd、mode、状态、pid/pgid、session_id、开始/结束时间、尝试次数、最后事件时间、事件计数、结果路径、错误、批准记录、估计花费`。
-- 重试：只对「进程崩溃/超时」重试，≤1 次；不对「被拒绝/权限拒绝」重试；原因写日志；注意重试会再消耗额度。
-- 查询：`task_status`、`task_list`；进度取自**事件流最近一条**，不让模型猜。
-- 打断：`task_cancel`；弹窗/托盘「停」按钮**不经 LLM，直连 Dispatcher**。
-- 补充信息：`task_reply(id, text)`——Dispatcher 用 `--resume <session_id>`（Claude）或 `codex exec resume <id> "<回答>"`（Codex）续会话；续不上则视为「新任务 + 附带上次结果」。两个续会话命令都在本机 help 与官方文档中存在，行为（尤其在 `-p` 被 SIGTERM 中断后）仍需第 4 周实测。
+- Ledger (SQLite): `task_id, created_at, requester, summary, worker, cwd, mode, state, pid/pgid, session_id, start/end time, attempt count, last event time, event count, result path, error, approval records, estimated cost`.
+- Retries: retry only for "process crash / timeout," ≤1 time; do not retry for "denied / permission denied"; write the reason to the log; note that a retry consumes quota again.
+- Queries: `task_status`, `task_list`; progress is taken from **the most recent event in the stream**, not guessed by the model.
+- Interrupts: `task_cancel`; the "Stop" button on the dialog / tray **does not go through the LLM; it talks to Dispatcher directly**.
+- Follow-up information: `task_reply(id, text)`—Dispatcher resumes the session with `--resume <session_id>` (Claude) or `codex exec resume <id> "<answer>"` (Codex); if resume fails, treat it as "a new task + the previous result attached." Both resume commands exist in local help and official docs; behavior (especially after `-p` is interrupted by SIGTERM) still needs to be measured in week 4.
 
-### 6.5 何时用谁——决策规则
+### 6.5 When to use whom—decision rules
 
-起点规则，**需用 10–20 个真实任务 A/B 验证后调整**（两者能力强弱没有可引用的权威对比，这里只做按场景的初始分工）。
+Starting rules, **to be adjusted after A/B validation on 10–20 real tasks** (there is no citable authoritative comparison of the two tools' strengths; this is only an initial split by scenario).
 
 ```mermaid
 flowchart TD
-  A[Kimi 提出请求] --> B{1-3 次 MCP 工具能完成?}
-  B -- 是 --> C[Amadeus 自己做]
-  B -- 否 --> D{需要多步探索/读多文件/写代码?}
-  D -- 否 --> C
-  D -- 是 --> E{主要是代码仓库任务?}
-  E -- 是 --> F[Codex 优先, 失败可换 Claude]
-  E -- 否 --> G{文档整理/调研/写作/需联网?}
-  G -- 是 --> H[Claude Code 优先]
-  G -- 否 --> I[默认 Claude Code, 追问 Kimi]
+  A[Kimi makes a request] --> B{Can 1-3 MCP tool calls finish it?}
+  B -- yes --> C[Amadeus does it herself]
+  B -- no --> D{Needs multi-step exploration / reading many files / writing code?}
+  D -- no --> C
+  D -- yes --> E{Primarily a repo coding task?}
+  E -- yes --> F[Codex first, fall back to Claude on failure]
+  E -- no --> G{Docs / research / writing / needs the web?}
+  G -- yes --> H[Claude Code first]
+  G -- no --> I[Default to Claude Code, ask Kimi]
 ```
 
-- **不起 worker**：问答闲聊；1–3 次工具调用；**强制屏蔽、截图、个人日程等敏感能力永远在 Amadeus 主链路，不下放**。
-- **Claude Code**：多步文件整理（先找、读、归档）、课件/文献调研与写作、联网任务。
-- **Codex**：代码仓库内改动、测试、review、对 Claude 产出做第二意见。`--skip-git-repo-check` 仅用于 Kimi 选定的目录。
-- **两者都用**：只在高价值任务上做「一做一复核」，默认不做（成本翻倍）。
-- **预算规则（由 Dispatcher 在代码里强制）**：每个任务入库前必须带 `max_minutes` 与 `max_events`（按事件流中的工具调用/消息计数，超过就按 §6.8 终止）。**不使用 `--max-turns`（本机 help 无此项）**；走 API Key 时额外加 `--max-budget-usd` 作硬上限。
+- **Do not start a worker**: Q&A and chitchat; 1–3 tool calls; **sensitive capabilities such as forced blocking, screenshots, and personal calendar always stay on Amadeus's main path and are never delegated**.
+- **Claude Code**: multi-step file organization (find, read, archive first), course-material / literature research and writing, tasks that need the web.
+- **Codex**: changes inside a code repository, tests, review, a second opinion on Claude's output. `--skip-git-repo-check` is used only in directories Kimi has chosen.
+- **Use both**: only on high-value tasks, as "one does, one reviews"; not the default (it doubles the cost).
+- **Budget rules (enforced in Dispatcher code)**: every task must carry `max_minutes` and `max_events` before it is admitted (counted from tool-call / message events in the stream; if exceeded, terminate per §6.8). **Do not use `--max-turns` (it is absent from local help)**; on the API-key path, additionally add `--max-budget-usd` as a hard cap.
 
-### 6.6 并发
+### 6.6 Concurrency
 
-**设计选择**：本机并发上限 **1**，由 Dispatcher 强制；其余任务 FIFO 排队；Kimi 的「插队」只提升优先级，不抢占运行中的任务。理由：8GB 内存（§6.7）与订阅额度窗口（并发调用更快耗尽额度）。将来要并发，只允许远程 worker 并行。
+**Design choice**: local concurrency cap of **1**, enforced by Dispatcher; other tasks queue FIFO; Kimi's "cut in line" only raises priority and does not preempt a running task. Rationale: 8GB of memory (§6.7) and the subscription quota window (concurrent calls exhaust quota faster). If concurrency is wanted later, only remote workers may run in parallel.
 
-### 6.7 8GB 内存
+### 6.7 8GB of memory
 
-有条件可行，不是免费的。常驻占用（Live2D、ASR、TTS）、`claude`（Node 进程）与 `codex` 的实际内存**我没有可引用的数字，也无法在 Linux 沙盒里代测 Mac**，所以列为**必做实测**，不写估计值。
+Conditionally feasible, not free. Resident usage (Live2D, ASR, TTS) and the actual memory of `claude` (a Node process) and `codex` **are numbers I cannot cite, and I cannot stand in for a Mac measurement from a Linux sandbox**, so this is listed as a **required measurement**, with no estimated values written down.
 
-- 风险：内存压力 → swap → 语音延迟/Live2D 卡顿——对语音桌宠这是体验型故障，比 worker 失败更糟。
-- 缓解（Dispatcher 强制）：并发 1；启动前读系统内存压力（macOS `memory_pressure` / `vm_stat`，**用法在 Mac 上实测**），压力高则保持 queued 并告诉 Kimi；运行中定期采样 worker 进程树 RSS 之和，超阈值（初始 1.5GB，待实测）暂停/终止；语音空闲时可选择卸载 TTS/ASR；plan_only 任务无 Bash，天然不拉重子进程。
-- 远程 worker（v1.0 评估）：本机几乎无压力、天然独立工作区；代价是费用、文件同步、远端重新登录（多机登录订阅是否允许**未核实**，见 §8.3 的搜索范围）。
-- **第 4 周 spike**：全开状态下各跑一个 `claude -p` 与 `codex exec` 任务，记录内存峰值、swap、语音延迟，结论决定是否上线。
+- Risk: memory pressure → swap → voice latency / Live2D stuttering—for a voice desktop pet this is an experience failure, worse than a worker failure.
+- Mitigation (enforced by Dispatcher): concurrency 1; before launch, read system memory pressure (macOS `memory_pressure` / `vm_stat`; **usage to be measured on the Mac**); if pressure is high, keep the task queued and tell Kimi; while running, periodically sample the sum of RSS over the worker process tree and, if it exceeds a threshold (initially 1.5GB, pending measurement), pause/terminate; when voice is idle, optionally unload TTS/ASR; plan_only tasks have no Bash and naturally do not pull in heavy child processes.
+- Remote workers (evaluated in v1.0): almost no local pressure and a naturally isolated workspace; the costs are fees, file sync, and signing in again on the remote side (whether multi-machine subscription logins are allowed is **unverified**; see the search scope in §8.3).
+- **Week-4 spike**: with everything turned on, run one `claude -p` task and one `codex exec` task, record peak memory, swap, and voice latency, and let the conclusion decide whether to ship.
 
-### 6.8 取消
+### 6.8 Cancellation
 
-1. 启动时用独立进程组（`subprocess.Popen(..., start_new_session=True)`），记 `pgid`。
-2. 取消流程（依据官方 headless 文档）：**先对 Claude 进程发 SIGINT**（官方：SIGINT 或 SDK `interrupt()` 能优雅结束当前 turn）；宽限期后对**进程组**发 SIGTERM——官方：Claude Code 收到 SIGTERM 会终止仍在运行的 Bash 命令进程树、记录该命令被 kill、以**退出码 143** 退出，**不记录被中断 turn 的结果**；再不退出则对进程组 SIGKILL；遍历进程树确认无残余；状态置 `cancelled`。Codex 同样走进程组 SIGTERM→SIGKILL（Codex 的具体信号行为本次未找到官方说明，实测）。
-3. **只按账本里的 `pgid` 杀**，绝不 `pkill claude/codex`。
-4. 取消后不自动回滚；Dispatcher 汇总「被动过的文件」，由 Kimi 决定。
-5. 超时/停滞看门狗走同一流程；「停」按钮不经 LLM。
+1. Launch in an independent process group (`subprocess.Popen(..., start_new_session=True)`) and record the `pgid`.
+2. Cancellation flow (based on the official headless docs): **first send SIGINT to the Claude process** (official: SIGINT or the SDK `interrupt()` can end the current turn gracefully); after a grace period, send SIGTERM to the **process group**—official: when Claude Code receives SIGTERM it terminates the process tree of any still-running Bash command, records that the command was killed, and exits with **exit code 143**, **without recording the result of the interrupted turn**; if it still has not exited, SIGKILL the process group; walk the process tree to confirm there are no leftovers; set state to `cancelled`. Codex follows the same process-group SIGTERM→SIGKILL path (Codex's exact signal behavior was not found in official docs this time; measure it).
+3. **Kill only by the `pgid` in the ledger**; never `pkill claude/codex`.
+4. Do not auto-rollback after cancellation; Dispatcher summarizes "files that were touched," and Kimi decides.
+5. The timeout / stall watchdog uses the same flow; the "Stop" button does not go through the LLM.
 
-### 6.9 权限层与批准提示衔接
+### 6.9 Connecting the permission layer to approval prompts
 
-原则：**不绕过任何权限**；worker 想做的事，要么在 Amadeus 权限层许可内，要么 Kimi 弹窗批准，要么被拒。
+Principle: **do not bypass any permission**; what a worker wants to do is either already allowed by Amadeus's permission layer, or approved by Kimi in a dialog, or refused.
 
-**第一道：事前限定（Dispatcher 启动时强制）**
+**First line: constraints in advance (enforced when Dispatcher launches)**
 
-- **plan_only 模式（v0.5 唯一开放的模式，不需要权限桥）**：
-  - Claude：`claude -p … --output-format json --json-schema <计划 schema> --permission-mode dontAsk --permission-prompts none --tools "Read,Glob,Grep"`，`cwd=tasks/<id>/`，用 `--add-dir <Kimi 授权的文件夹>` 给只读访问。官方：`dontAsk` 会拒绝所有本来要弹窗的调用，`--permission-prompts none` 同样自动拒绝；worker **没有写工具、没有 Bash**，计划由 Dispatcher 从 `structured_output` 取出、自己写成 `plan.md`。（`--restricted` 本机 help 也能去掉 Bash 并把文件工具限制在工作目录内；它在官方文档页未核对，作为可选加固，需实测。）
-  - Codex：`codex exec -s read-only -C tasks/<id> --ephemeral --json -o result.md …`（默认就是 read-only）。
-  - **待 spike 验证**：`dontAsk` 下 `--add-dir` 的目录读取是否被自动放行（官方说工作目录内读取无需批准，`--add-dir` 是否同样适用没找到明确一句话）。
-- **收紧加载范围**：官方文档指出，不带 `--bare` 的 `-p` 会运行 cwd 下 `.claude/settings.json` 的 hook、连接 `.mcp.json` 的服务器，且**不显示工作区信任对话框**；`--bare` 虽安全却**不读取 OAuth/钥匙串，只认 `ANTHROPIC_API_KEY`**，所以订阅登录路径下不能用。对策：cwd 用 Dispatcher 自建的干净目录，并用本机 help 里存在的 `--setting-sources`、`--strict-mcp-config`、`--disable-slash-commands` 收紧（具体取值与效果实测）。
-- **硬编码拒绝的参数**（Dispatcher 构造命令行时过滤）：`--dangerously-skip-permissions`、`--allow-dangerously-skip-permissions`、`--permission-mode bypassPermissions`、Codex 的 `--dangerously-bypass-approvals-and-sandbox`、`-s danger-full-access`、`--dangerously-bypass-hook-trust`。另外把 Claude 的 `--permission-mode auto` 与 Codex 的 `--approve-for-me` 也**默认拒绝**：它们是用分类器/自动评审代为批准，绕开了 Amadeus 权限层与 Kimi（这是我的设计选择，不是官方要求）。
-- 禁用项：不给键鼠/屏幕类工具；execute 模式 deny `rm` 相关命令；网络按任务开关。
+- **plan_only mode (the only mode opened in v0.5; no permission bridge needed)**:
+  - Claude: `claude -p … --output-format json --json-schema <plan schema> --permission-mode dontAsk --permission-prompts none --tools "Read,Glob,Grep"`, `cwd=tasks/<id>/`, with `--add-dir <folder authorized by Kimi>` for read-only access. Official: `dontAsk` rejects every call that would otherwise prompt, and `--permission-prompts none` likewise auto-rejects; the worker **has no write tools and no Bash**. Dispatcher takes the plan from `structured_output` and writes `plan.md` itself. (`--restricted` can also, according to local help, remove Bash and confine file tools to the working directory; it was not checked on the official docs page, and is an optional hardening that needs measurement.)
+  - Codex: `codex exec -s read-only -C tasks/<id> --ephemeral --json -o result.md …` (the default is already read-only).
+  - **To be verified in the spike**: under `dontAsk`, whether reads in directories added with `--add-dir` are auto-allowed (official docs say reads inside the working directory need no approval; no single clear sentence was found on whether `--add-dir` is the same).
+- **Tighten what is loaded**: official docs note that `-p` without `--bare` will run hooks from `.claude/settings.json` in the cwd and connect servers from `.mcp.json`, and **will not show the workspace-trust dialog**; `--bare` is safer but **does not read OAuth / Keychain and only accepts `ANTHROPIC_API_KEY`**, so it cannot be used on the subscription-login path. Countermeasure: use a clean directory created by Dispatcher as cwd, and tighten with `--setting-sources`, `--strict-mcp-config`, and `--disable-slash-commands`, which exist in local help (exact values and effects to be measured).
+- **Hard-coded rejected flags** (filtered when Dispatcher constructs the command line): `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode bypassPermissions`, Codex's `--dangerously-bypass-approvals-and-sandbox`, `-s danger-full-access`, `--dangerously-bypass-hook-trust`. Additionally, Claude's `--permission-mode auto` and Codex's `--approve-for-me` are also **rejected by default**: they use a classifier / automatic review to approve on the user's behalf, bypassing Amadeus's permission layer and Kimi (this is my design choice, not an official requirement).
+- Disabled items: no keyboard-mouse / screen tools; in execute mode, deny `rm`-related commands; the network is switched per task.
 
-**第二道：批准请求桥（仅 execute 模式；v0.5 不开放）**
+**Second line: approval-request bridge (execute mode only; not opened in v0.5)**
 
-| worker | 机制（核实后） | 与 Amadeus 衔接 |
+| worker | Mechanism (after verification) | Hook-up to Amadeus |
 |---|---|---|
-| Claude Code | 官方：`-p` 下需要批准的调用在 manual 模式默认被拒，除非有 `PermissionRequest` hook 或 `--permission-prompt-tool`，或 SDK 的 `canUseTool`。**本机 help 没有独立的 `--permission-prompt-tool` 项（只在 `--permission-prompts` 的说明里提到）；官方 headless 页则当作 CLI 参数链接——不一致，以本机为准，不依赖它。** 可靠的路径是 **Agent SDK 的 `canUseTool`** 或 `PermissionRequest` hook | 回调→Dispatcher→权限层：在白名单策略内自动放行，否则弹窗问 Kimi → allow/deny |
-| Codex | `codex exec --help` **没有** `-a/--ask-for-approval`；顶层 `codex --help` 才有 `-a`（本机列出的取值为 `on-request`、`never`）；exec 有 `--approve-for-me`（自动评审，被我们拒绝）。官方非交互页不描述批准提示细节，并写明 `--full-auto` 已不再支持。有实验性 **`codex app-server`**（本机 help，含 `generate-json-schema`）；**本机没有 `codex mcp-server` 子命令**（`codex mcp` 是管理 Codex 作为客户端用的外部 MCP 服务器）。app-server 能否回传批准**没有核实到**，视为不可用 | 用沙箱限范围；需批准的动作要么被拒要么停住（见下） |
+| Claude Code | Official: under `-p`, calls that need approval are rejected by default in manual mode unless there is a `PermissionRequest` hook or `--permission-prompt-tool`, or the SDK's `canUseTool`. **Local help has no standalone `--permission-prompt-tool` entry (it is only mentioned in the description of `--permission-prompts`); the official headless page links to it as a CLI flag—they disagree; local help wins, and this document does not depend on it.** The reliable path is the **Agent SDK's `canUseTool`** or a `PermissionRequest` hook | Callback → Dispatcher → permission layer: auto-allow if within the allowlist policy, otherwise prompt Kimi in a dialog → allow/deny |
+| Codex | `codex exec --help` **does not** have `-a/--ask-for-approval`; only top-level `codex --help` has `-a` (values listed locally: `on-request`, `never`); exec has `--approve-for-me` (automatic review, which we reject). The official non-interactive page does not describe approval-prompt details and states that `--full-auto` is no longer supported. There is an experimental **`codex app-server`** (local help, including `generate-json-schema`); **this machine has no `codex mcp-server` subcommand** (`codex mcp` manages external MCP servers that Codex uses as a client). Whether app-server can pass approvals back **was not verified**, and is treated as unavailable | Limit scope with the sandbox; actions that need approval are either rejected or stall (see below) |
 
-**情形：受管策略（如学校/企业）不允许 `approval_policy=never`，Codex 会停下等批准**
+**Case: a managed policy (e.g. school / enterprise) does not allow `approval_policy=never`, and Codex stops to wait for approval**
 
-这是预期行为，**不要绕过**（不改配置覆盖受管策略、不喂假的 `y`）：
+This is expected behavior. **Do not bypass it** (do not override the managed policy in configuration, and do not feed a fake `y`):
 
-1. **停滞检测**：事件流 N 秒无新事件且进程仍在，或出现批准请求类事件 → `awaiting_approval`。
-2. 能拿到请求内容 → 弹窗显示具体动作；Kimi 同意则只能通过 Codex 支持的方式回应（`codex exec` 做不到则不支持，不为此引入 app-server，除非后续核实可行）；拒绝则取消。
-3. 拿不到内容 → 弹窗「Codex 在等待批准，我看不到它要做什么」，选项：取消 / 改只读重跑 / Kimi 到终端手动介入；**默认取消**。
-4. **设计上避开**：受策略限制的环境里 Codex 默认只做只读类任务（review、分析、补丁建议文本）；**改文件交给 Claude worker 或 Amadeus 自己的受控工具**。
-5. 每次批准请求与决定都写审计日志。
+1. **Stall detection**: no new events in the stream for N seconds while the process is still running, or an approval-request-like event appears → `awaiting_approval`.
+2. If the request content can be obtained → show the specific action in a dialog; if Kimi agrees, respond only through a method Codex supports (if `codex exec` cannot do it, it is unsupported; do not bring in app-server for this unless later verification shows it works); if she refuses, cancel.
+3. If the content cannot be obtained → dialog "Codex is waiting for approval; I cannot see what it wants to do," with options: cancel / rerun read-only / Kimi intervenes manually in the terminal; **default is cancel**.
+4. **Avoid it by design**: in policy-restricted environments, Codex by default only does read-only work (review, analysis, patch-suggestion text); **file changes go to the Claude worker or to Amadeus's own controlled tools**.
+5. Every approval request and decision is written to the audit log.
 
-**第三道：事后检查与默认产出模式**
+**Third line: post-hoc checks and the default output mode**
 
-- worker 结束后对比目录变化生成「变更清单」；批量改动按 §5.2 补确认。
-- **推荐默认**：worker 不直接改原始资料目录，而是产出「结果 + 移动清单」，由 Amadeus 的受控文件工具（路径检查、日志、废纸篓语义）按清单执行。这样 Amadeus 权限层是最后一道闸。
+- After the worker finishes, compare directory changes and generate a "change list"; batch changes get a follow-up confirmation per §5.2.
+- **Recommended default**: the worker does not directly change original-material directories; it produces a "result + move list," which Amadeus's controlled file tools (path checks, logging, Trash semantics) then execute from the list. That way Amadeus's permission layer is the last gate.
 
-### 6.10 成本与订阅（简述，详见 §8）
+### 6.10 Cost and subscriptions (brief; see §8 for details)
 
-CLI 本来就是订阅登录的；条款与额度见 §8.3。
+The CLIs are already signed in via subscription; terms and quotas are in §8.3.
 
-### 6.11 风险与缓解
+### 6.11 Risks and mitigations
 
-| 风险 | 缓解 |
+| Risk | Mitigation |
 |---|---|
-| 内存 | 并发 1；启动前压力检查；RSS 监控；实测先行 |
-| 费用/额度 | 每任务 `max_minutes`/`max_events`；每日任务数上限；API 路径加 `--max-budget-usd` 与月度硬上限；周报 |
-| 可靠性（CLI 升级改参数/格式） | 锁版本再升级；解析层版本探测；结果以文件为准；降级为原始 stdout |
-| 权限（worker 自带 shell） | plan_only 无写工具无 Bash；专属 cwd；清单由 Amadeus 执行；危险参数硬拒绝 |
-| 会话隔离 | 每任务独立目录与会话；不把 Amadeus 记忆/日志放进 worker 可见范围。**残余风险**：worker 与 Kimi 同一系统用户，CLI 凭据文件（如 `~/.codex/auth.json`，官方称应当作密码对待）理论上可读，无法完全隔离 |
-| 提示注入 | worker 输出当数据；高风险动作弹窗；联网任务默认关闭写权限 |
-| 任务失控 | 超时、事件上限、重试 ≤1、停滞检测、独立「停」 |
-| 人设被淹没 | 委派后只汇报摘要；原始输出不直接读给 Kimi；人设用示例 |
-| 隐私外流 | 任务只给最小文件集；敏感目录不进白名单；截图不给 worker |
-| 订阅/ToS | §8.3 的保守边界；降级路径 |
+| Memory | Concurrency 1; pre-launch pressure check; RSS monitoring; measure first |
+| Cost / quota | Per-task `max_minutes` / `max_events`; daily task-count cap; on the API path, add `--max-budget-usd` and a monthly hard cap; weekly report |
+| Reliability (CLI upgrades change flags / formats) | Pin the version before upgrading; parser version detection; files are the authoritative result; fall back to raw stdout |
+| Permissions (the worker has its own shell) | plan_only has no write tools and no Bash; dedicated cwd; the list is executed by Amadeus; dangerous flags are hard-rejected |
+| Session isolation | Each task has its own directory and session; do not put Amadeus memory / logs in a range the worker can see. **Residual risk**: the worker and Kimi are the same system user, so CLI credential files (e.g. `~/.codex/auth.json`, which official docs say should be treated as a password) are in principle readable; complete isolation is impossible |
+| Prompt injection | Treat worker output as data; high-risk actions get a dialog; web-connected tasks have write permission off by default |
+| Runaway tasks | Timeouts, event caps, retries ≤1, stall detection, an independent "Stop" |
+| Persona drowned out | After delegation, report only a summary; do not read raw output aloud to Kimi; persona via examples |
+| Privacy leakage | Give the task only the minimal file set; sensitive directories stay off the allowlist; screenshots are not given to workers |
+| Subscription / ToS | Conservative boundaries in §8.3; fallback path |
 
-### 6.12 推荐架构
+### 6.12 Recommended architecture
 
 ```mermaid
 flowchart TB
-  subgraph Front[前端（常驻）]
-    L2D[Live2D] --- ASR[ASR] --- TTS[TTS] --- POP[确认弹窗 + 停止按钮]
+  subgraph Front[Frontend (always on)]
+    L2D[Live2D] --- ASR[ASR] --- TTS[TTS] --- POP[Confirmation dialog + Stop button]
   end
-  subgraph Brain[大脑（可换）]
-    OLV[v0.1-0.5 OLV + 云端模型]
-    HAR[v0.5+ 自建 harness<br/>门卫/记忆/人设]
+  subgraph Brain[Brain (swappable)]
+    OLV[v0.1-0.5 OLV + cloud model]
+    HAR[v0.5+ self-built harness<br/>Gatekeeper / memory / persona]
   end
-  subgraph MCPs[MCP 服务器]
-    FS[filesystem 路径检查+废纸篓] --- SS[screenshot] --- SR[search/fetch] --- SH[shortcuts/calendar] --- DISP[Dispatcher]
+  subgraph MCPs[MCP servers]
+    FS[filesystem path checks + Trash] --- SS[screenshot] --- SR[search/fetch] --- SH[shortcuts/calendar] --- DISP[Dispatcher]
   end
-  PERM[权限层 + 审计日志]
-  DB[(SQLite 账本 + tasks/)]
-  subgraph Workers[Worker（本机并发 1）]
+  PERM[Permission layer + audit log]
+  DB[(SQLite ledger + tasks/)]
+  subgraph Workers[Workers (local concurrency 1)]
     CC[claude -p / Agent SDK]
     CX[codex exec]
   end
   Front <--> Brain
   Brain -->|MCP| PERM --> FS & SS & SR & SH & DISP
   DISP --> DB
-  DISP -->|子进程·独立进程组·专属cwd| CC & CX
-  CC & CX -.->|execute 模式批准请求| DISP
-  DISP -->|需要确认| POP
-  POP -->|决定/停| DISP
-  DISP -->|完成/失败/待批准事件| Brain
-  CC & CX -.->|清单+结果文件| DB
-  FS -.->|按清单执行| DB
+  DISP -->|subprocess · own process group · dedicated cwd| CC & CX
+  CC & CX -.->|execute-mode approval requests| DISP
+  DISP -->|needs confirmation| POP
+  POP -->|decision / stop| DISP
+  DISP -->|completed / failed / awaiting-approval events| Brain
+  CC & CX -.->|manifest + result files| DB
+  FS -.->|execute from the manifest| DB
 ```
 
-典型流程「把这学期的课件按课程和周次整理好」：Amadeus 判断多步文件整理 → `delegate_task(mode=plan_only)` → Claude 只读课件目录，返回结构化移动清单 → Dispatcher 写 `plan.md` → 完成事件进门卫 → Amadeus 汇报并弹窗展示清单 → Kimi 确认 → Amadeus 的文件工具按清单执行（路径检查+日志+撤销记录，删除类进废纸篓）。
+A typical flow, "organize this semester's course materials by course and week": Amadeus judges it is multi-step file organization → `delegate_task(mode=plan_only)` → Claude reads the course-material directory only, and returns a structured move list → Dispatcher writes `plan.md` → the completion event goes through the Gatekeeper → Amadeus reports and shows the list in a dialog → Kimi confirms → Amadeus's file tools execute from the list (path checks + logs + undo records; deletions go to the Trash).
 
 ---
 
-## 7. v0.5 功能设计（生活秘书）
+## 7. v0.5 feature design (life secretary)
 
-v0.5（再约 6 周）包含：学习模式、退出学习/睡眠模式、日历、web search、主动行为（开机简报、深夜提醒）、强制屏蔽及同意规则，加上 §6 的最小任务中心。**以下按核实结果改写，不假装对话里的设想已被证实。**
+v0.5 (about 6 more weeks) includes: study mode, exiting study / sleep mode, calendar, web search, proactive behavior (boot briefing, late-night reminders), forced blocking and consent rules, plus the minimal task hub in §6. **The following is rewritten from verification results and does not pretend that the ideas in the conversation have been confirmed.**
 
-### 7.1 学习模式（STUDY MODE）
+### 7.1 Study mode (STUDY MODE)
 
-- **做法**：Amadeus 只执行 `shortcuts run "学习模式"`，不自己点界面。快捷指令由 Kimi 事先在 Mac 上写好，内容：①打开**带跨设备共享的专注模式**，让 iPhone / iPad 进入勿扰；②播放歌单；③打开课程文件。另有「**退出学习模式**」「**睡眠模式**」两个快捷指令。
-- **`shortcuts` CLI（官方页已核实）**：`shortcuts run "名称"`（名称含空格要加引号）；`-i/--input-path`、`-o/--output-path`、`--output-type`；退出码 0 成功、1 出错；`shortcuts list` 可列出。**关键限制**：「会弹窗或要求输入的快捷指令会让命令行进程暂停」，所以学习/退出/睡眠这些快捷指令**必须设计成完全无交互**；Dispatcher/工具层对 `shortcuts run` 设**超时并按进程组强杀**。来源：[Apple：从命令行运行快捷指令](https://support.apple.com/guide/shortcuts-mac/run-shortcuts-from-the-command-line-apd455c82f02/mac)。退出码只表示快捷指令跑完，**不保证专注模式真的开了**，所以不要把退出码当「已进入学习状态」的证据。
-- **专注模式跨设备共享（官方页已核实）**：System Settings → Focus →「Share across devices」，**默认开启**；仅当所有设备登录**同一个 Apple Account** 时，在一台设备上开/关某个专注模式会同步到其他设备（[Apple 支持页](https://support.apple.com/guide/mac-help/mchl74e8c77b/mac)）。因此「Mac 上开学习专注模式 → iPhone/iPad 进入勿扰」**是可行的**，但：①它只是勿扰，**不阻止 Kimi 去打开别的 App**；②Kimi 在任何设备上都能手动关；③同步延迟官方页没写。
-- **已检索但未能核实**：快捷指令里「设置专注模式」这一动作（我凭记忆它存在）在 Apple 的专注模式页与 WebSearch 结果中**没有找到官方说明**；检索范围：Apple「Set up a Focus」页、「Share across devices」页、一次针对「Set Focus action」的 WebSearch。**第 2 周要在 Mac 的快捷指令编辑器里亲自搭一次**，确认动作存在、能被 `shortcuts run` 非交互触发、能同步到 iPhone；若不行，退路是：Mac 上的快捷指令只做歌单和打开课件，iPhone 侧由 Kimi 手动开专注，或 iPhone 上预先写好定时自动化（§7.4）。
-- **学习模式的行为**：门卫进入勿扰，Amadeus 缩成小图标陪伴、不主动说话（4927「专注时变安静」）；截图检查仍只在学习模式下、按 Kimi 允许的频率；先让 Kimi 试、再给提示、最后才给答案，答案尽量来自讲义与官方解答（4927 硬规则）。
+- **Approach**: Amadeus only runs `shortcuts run "Study Mode"`; she does not click the UI herself. The Shortcut is written by Kimi on the Mac in advance, and it: (1) turns on a **Focus that is shared across devices**, so the iPhone / iPad enter Do Not Disturb; (2) plays a playlist; (3) opens course files. There are also two further Shortcuts, **"Exit Study Mode"** and **"Sleep Mode"**.
+- **`shortcuts` CLI (official page verified)**: `shortcuts run "name"` (quote the name if it contains spaces); `-i/--input-path`, `-o/--output-path`, `--output-type`; exit code 0 on success, 1 on error; `shortcuts list` can list them. **Key limitation**: "a Shortcut that shows a dialog or asks for input will pause the command-line process," so the study / exit / sleep Shortcuts **must be designed to be fully non-interactive**; Dispatcher / the tool layer must set a **timeout on `shortcuts run` and force-kill by process group**. Source: [Apple: Run shortcuts from the command line](https://support.apple.com/guide/shortcuts-mac/run-shortcuts-from-the-command-line-apd455c82f02/mac). The exit code only means the Shortcut finished running; **it does not guarantee that Focus actually turned on**, so do not treat the exit code as evidence that "study state has been entered."
+- **Focus sharing across devices (official page verified)**: System Settings → Focus → "Share across devices," **on by default**; only when all devices are signed in to **the same Apple Account** does turning a Focus on or off on one device sync to the others ([Apple support page](https://support.apple.com/guide/mac-help/mchl74e8c77b/mac)). Therefore "turn on a study Focus on the Mac → iPhone/iPad enter Do Not Disturb" **is feasible**, but: (1) it is only Do Not Disturb and **does not stop Kimi from opening other apps**; (2) Kimi can turn it off manually on any device; (3) the official page does not state the sync delay.
+- **Searched but could not verify**: the "Set Focus" action in Shortcuts (I recall that it exists) was **not found described officially** on Apple's Focus pages or in WebSearch results. Search scope: Apple's "Set up a Focus" page, the "Share across devices" page, and one WebSearch for "Set Focus action." **In week 2, build it once in person in the Shortcuts editor on the Mac**, confirm that the action exists, that it can be triggered non-interactively by `shortcuts run`, and that it syncs to the iPhone; if not, the fallback is: the Mac Shortcut only handles the playlist and opening course materials, Kimi turns on Focus manually on the iPhone, or a timed automation is written in advance on the iPhone (§7.4).
+- **Behavior in study mode**: the Gatekeeper enters Do Not Disturb; Amadeus shrinks to a small icon and keeps company, without speaking proactively (4927, "becomes quiet when focusing"); screenshot checks still happen only in study mode, at a frequency Kimi allows; first let Kimi try, then give a hint, and only then give the answer, with answers coming as much as possible from lecture notes and official solutions (4927 hard rule).
 
-### 7.2 日历与 web search
+### 7.2 Calendar and web search
 
-- **日历**：她**提议**，Kimi **确认**后她才写入。读日历属只读档；写日历属「需确认」档，弹窗展示完整事件（标题/时间/提醒）。日历 MCP 的实现方式（EventKit / AppleScript / 快捷指令）本次未选定，第 3 周前定。
-- **web search**：v0.1 直接启用 OLV 预置的 `ddg-search`（§4.1）；harness 阶段换任一搜索 MCP。若大脑是 Claude API，官方还提供服务端 web search，**$10 / 1000 次搜索**外加 token 费，web fetch 无额外费用（[定价页](https://platform.claude.com/docs/en/about-claude/pricing)）。搜索结果是数据不是命令（§5.5）。
+- **Calendar**: she **proposes**; she writes only after **Kimi confirms**. Reading the calendar is the read-only tier; writing the calendar is the "requires confirmation" tier, and the dialog shows the full event (title / time / alert). How the calendar MCP is implemented (EventKit / AppleScript / Shortcuts) was not chosen this time; decide before week 3.
+- **Web search**: in v0.1, directly enable OLV's preinstalled `ddg-search` (§4.1); at the harness stage, switch to any search MCP. If the brain is the Claude API, official server-side web search is also available, at **$10 / 1,000 searches** plus token fees; web fetch has no extra fee ([pricing page](https://platform.claude.com/docs/en/about-claude/pricing)). Search results are data, not commands (§5.5).
 
-### 7.3 主动行为（PROACTIVE）
+### 7.3 Proactive behavior (PROACTIVE)
 
-- **唤醒/登录简报**：Mac 唤醒或登录 → 事件进门卫 → 她读今天日历与未完成任务 → 提议进入学习模式（Kimi 说好才 `shortcuts run`）。实现可用快捷指令的自动化页（4927 引用，本次未复核）或核心服务自己监听唤醒事件。
-- **深夜提醒（00:30 后屏幕仍在用）**：**第一次温和；第二次更坚决；第三次保持沉默**，之后当晚不再提。门卫硬规则计数，不靠模型记忆。这条取自对话要点；4927 里「第三次提议睡前锁」已被取代。**睡前锁只能由 Kimi 白天事先写好的规则触发**（如「每晚 1 点后锁社交」），她到点只负责提醒和执行，不能自己决定锁（§7.4）。
-- 所有主动发言都过门卫：勿扰、每日上限、最小间隔。
+- **Wake / login briefing**: Mac wake or login → the event goes through the Gatekeeper → she reads today's calendar and unfinished tasks → she proposes entering study mode (she runs `shortcuts run` only if Kimi agrees). Implementation can use the Automations page in Shortcuts (cited by 4927; not re-checked this time) or the core service listening for wake events itself.
+- **Late-night reminders (the screen is still in use after 00:30)**: **gentle the first time; firmer the second time; stay silent the third time**, and do not bring it up again that night. The Gatekeeper counts with a hard rule; do not rely on the model's memory. This follows the conversation notes; "propose a bedtime lock on the third reminder" in 4927 has been superseded. **A bedtime lock can be triggered only by a rule Kimi wrote in advance during the day** (e.g. "lock social after 1 a.m. every night"); when the time comes she is only responsible for reminding and executing, and cannot decide on her own to lock (§7.4).
+- All proactive speech goes through the Gatekeeper: Do Not Disturb, the daily cap, and the minimum interval.
 
-### 7.4 强制屏蔽（类似 Freedom 的功能，按真实能力降级）
+### 7.4 Forced blocking (Freedom-like functionality, scaled down to real capabilities)
 
-**先说结论**：三个渠道里，只有「Mac 网站屏蔽」能做到真正的不可撤销；「Mac 应用」和「iPhone」只能是软约束。
+**Conclusion first**: of the three channels, only "website blocking on the Mac" can be truly irrevocable; "Mac apps" and "iPhone" can only be soft constraints.
 
-**(a) 网站：SelfControl CLI（已核实）**
+**(a) Websites: SelfControl CLI (verified)**
 
-- SelfControl 是免费开源 Mac 应用；官网：计时结束前无法访问被屏蔽网站，「**即使重启电脑或删除应用**」块仍在（[selfcontrolapp.com](https://selfcontrolapp.com/)）。官方 FAQ：**不能提前停止**，「You can't. That's the idea. Just wait.」（[FAQ](https://github.com/SelfControlApp/selfcontrol/wiki/FAQ)）。
-- **有 CLI**（官网首页没提，但 wiki 有专页）：`/Applications/SelfControl.app/Contents/MacOS/selfcontrol-cli`，用法 `selfcontrol-cli [--uid <uid>] <command>`；`start --blocklist <文件> --enddate <ISO8601> [--settings <JSON>]`（用 `--enddate` 而非 `--duration`）、`is-running`、`print-settings`、`version`；仅适用 **4.x**。**权限**：普通用户身份运行时**会弹出管理员密码提示**；以 root 运行才可非交互（须带 `--uid`）。来源：[Running SelfControl from the Terminal](https://github.com/SelfControlApp/selfcontrol/wiki/Running-SelfControl-from-the-Terminal)。系统要求：官网称 4.0.2 需 macOS 10.10+，**页面未提及 Apple 芯片**；**块被卡在「Finishing」的应急页、「超过 24 小时」的页面我没有打开**，故最长时长上限与卡死处理未核实，第 5 周前实测。
-- **对计划的影响**：①**不要**为了让 Dispatcher 非交互调用而把管理员密码存起来或配 sudoers——保留「弹出管理员密码」作为额外的确认摩擦；②因为**无法撤销**，「能否提前解除」对网站屏蔽的答案永远是**「不能」**，她必须如实说出；③单次最长时长由 Kimi 事先设上限，且**不得让「她提议」的路径创建长于该上限的块**；④blocklist 与「始终放行名单」做代码级交集检查，**学校邮箱域名、家人相关服务不得出现在 blocklist 中**（SelfControl 是否支持白名单模式，本次没读到，不依赖）。
+- SelfControl is a free, open-source Mac app. Official site: blocked websites cannot be visited before the timer ends; the block remains "**even if you restart your computer or delete the application**" ([selfcontrolapp.com](https://selfcontrolapp.com/)). Official FAQ: **it cannot be stopped early**, "You can't. That's the idea. Just wait." ([FAQ](https://github.com/SelfControlApp/selfcontrol/wiki/FAQ)).
+- **There is a CLI** (not mentioned on the official homepage, but the wiki has a dedicated page): `/Applications/SelfControl.app/Contents/MacOS/selfcontrol-cli`, usage `selfcontrol-cli [--uid <uid>] <command>`; `start --blocklist <file> --enddate <ISO8601> [--settings <JSON>]` (use `--enddate`, not `--duration`), `is-running`, `print-settings`, `version`; **4.x only**. **Permissions**: when run as a normal user, **an administrator-password prompt appears**; non-interactive use requires running as root (and must pass `--uid`). Source: [Running SelfControl from the Terminal](https://github.com/SelfControlApp/selfcontrol/wiki/Running-SelfControl-from-the-Terminal). System requirements: the official site says 4.0.2 needs macOS 10.10+; **the page does not mention Apple silicon**. **I did not open the emergency page for a block stuck on "Finishing," or the page about "more than 24 hours,"** so the maximum duration cap and stuck-block handling were not verified; measure them before week 5.
+- **Impact on the plan**: (1) **Do not** store the administrator password or configure sudoers so Dispatcher can call it non-interactively—keep the "administrator password prompt" as extra confirmation friction. (2) Because it **cannot be undone**, the answer to "can it be lifted early?" for website blocks is always **"no,"** and she must say so honestly. (3) The maximum duration of a single block is a cap Kimi sets in advance, and **the "she proposes" path must not be allowed to create a block longer than that cap**. (4) Do a code-level intersection check of the blocklist against the always-allow list; **school email domains and family-related services must not appear on the blocklist** (whether SelfControl supports a whitelist mode was not found this time; do not depend on it).
 
-**(b) Mac 应用：后台进程杀手（自建，软约束）**
+**(b) Mac apps: a background process killer (self-built, a soft constraint)**
 
-- 一个小 MCP/守护脚本，按 bundle id 列表终止指定应用；每轮先检查「放行名单」（电话/FaceTime、学校邮件客户端、与家人联系的应用等）。
-- 诚实说明：它**不是不可撤销的**——Kimi 可以退出这个守护进程。它是「一段时间内自觉被拦住」的手段；不要对 Kimi 承诺它不可绕过。
+- A small MCP / daemon script that terminates specified apps by a list of bundle IDs; each round first checks the "allow list" (Phone / FaceTime, the school mail client, apps used to contact family, and so on).
+- Be honest: it is **not irrevocable**—Kimi can quit the daemon. It is a means of "being stopped for a while by her own will"; do not promise Kimi that it cannot be bypassed.
 
-**(c) iPhone：Jomo（已核实，限制很多）**
+**(c) iPhone: Jomo (verified, many limitations)**
 
-- Jomo 官方帮助：「integrates fully and exclusively with Shortcuts」；快捷指令里的动作有 **Start Session / Stop Session / Stop Blocking**；需要**先在 Jomo 里建好规则模板**；触发器有 Wi-Fi、NFC、Wallet、CarPlay、电量、日出等；**帮助页没有描述「手动提前解除」选项**，结束靠反向触发的第二个自动化或扫 NFC 标签；屏蔽期间通知不送达；Apple 不允许第三方屏蔽系统必要 App（设置、健康、电话）。来源：[Jomo 与快捷指令](https://help.jomo.so/en/article/how-to-use-jomo-with-siri-shortcuts-17p3ehp/)。
-- **Mac 能否触发 iPhone 上的 Jomo：没有找到任何官方说明**。该帮助页每个示例都是 iPhone 快捷指令，页面没提 macOS；WebSearch 的结果（含 App Store 与 Jomo 博客）也没有 Mac 触发 iPhone 的描述。**结论：对话里「iPhone 走 Jomo 类快捷指令」这一设想，其中「由 Mac 上的 Amadeus 触发」没有被证实，v0.5 不假设它成立。**
-- **做得到的替代方案（按可靠度排序）**：
-  1. **事先在 iPhone 上写好定时自动化**（Jomo「按计划」类规则），由 Kimi 白天清醒时设定——这正好符合「规则事先写好」，Amadeus 只负责提醒。
-  2. **用专注模式同步当桥**：Mac 上开专注 → iPhone 同步进入同名专注；再在 iPhone 快捷指令里搭「当该专注开启时 → Jomo Start Session」。**iPhone 快捷指令是否有「专注模式开启」触发器、能否调用 Jomo 的 Start Session，我没有核实到，需 Kimi 在 iPhone 上花 10 分钟实测**；通过则可用，不通过就只保留方案 1 或纯勿扰。
-  3. 最低保底：只靠专注模式同步让 iPhone 勿扰（软）。
-- 因为 Kimi 能随时删除自动化或关闭专注，**iPhone 侧永远是软约束**，Amadeus 不得声称「已锁住手机」。
+- Jomo official help: "integrates fully and exclusively with Shortcuts"; Shortcut actions include **Start Session / Stop Session / Stop Blocking**; a **rule template must first be created in Jomo**; triggers include Wi-Fi, NFC, Wallet, CarPlay, battery level, sunrise, and so on; **the help page does not describe a "manually lift early" option**; ending relies on a second automation as a reverse trigger, or scanning an NFC tag; notifications are not delivered during a block; Apple does not allow third parties to block system-essential apps (Settings, Health, Phone). Source: [Jomo and Shortcuts](https://help.jomo.so/en/article/how-to-use-jomo-with-siri-shortcuts-17p3ehp/).
+- **Whether a Mac can trigger Jomo on the iPhone: no official description was found.** Every example on that help page is an iPhone Shortcut, and the page does not mention macOS; WebSearch results (including the App Store and the Jomo blog) also have no description of a Mac triggering the iPhone. **Conclusion: in the conversation idea "the iPhone uses a Jomo-like Shortcut," the part "triggered by Amadeus on the Mac" has not been confirmed, and v0.5 does not assume it holds.**
+- **Alternatives that can be done (in order of reliability)**:
+  1. **Write a timed automation on the iPhone in advance** (Jomo "on a schedule" style rules), set by Kimi during the day while clear-headed—this fits "rules written in advance" exactly; Amadeus is only responsible for reminders.
+  2. **Use Focus sync as a bridge**: turn on Focus on the Mac → the iPhone syncs into the same-named Focus; then, in an iPhone Shortcut, build "when that Focus turns on → Jomo Start Session." **Whether iPhone Shortcuts have a "Focus turns on" trigger, and whether they can call Jomo's Start Session, I did not verify; Kimi needs to spend 10 minutes measuring this on the iPhone.** If it works, it can be used; if not, keep only option 1 or plain Do Not Disturb.
+  3. Lowest fallback: rely only on Focus sync to put the iPhone into Do Not Disturb (soft).
+- Because Kimi can delete the automation or turn off Focus at any time, **the iPhone side is always a soft constraint**, and Amadeus must not claim "the phone is already locked."
 
-**(d) 完整同意规则（保持不变并细化）**
+**(d) Full consent rules (kept, and refined)**
 
-1. 只能由 Kimi 发起，或由她**提议、Kimi 确认**；她不能自己决定锁。
-2. 确认前她必须说清：**屏蔽什么、多久、能否提前解除**（SelfControl 块一律答「不能」；iPhone 答案取决于所选方案；Mac 杀手答「理论上能，但我不建议」）。
-3. 确认必须是**按钮**或**打出来的短语**（短语须包含时长，例如「确认屏蔽 社交网站 2 小时 不可提前解除」），**不接受语音里一声「嗯」**。
-4. **电话、家人、学校邮箱始终放行**（代码级白名单，交集检查，§7.4a）。
-5. **规则事先写好**：`rules.yaml`（如「每晚 1 点后锁社交应用」）由清醒时的 Kimi 编写；执行时她只负责提醒与执行，不能临时加码；单次上限由 Kimi 定。
-6. 所有屏蔽的创建、触发、结束都写审计日志。
+1. Can only be started by Kimi, or **proposed by her and confirmed by Kimi**; she cannot decide on her own to lock.
+2. Before confirmation she must state clearly: **what is blocked, for how long, and whether it can be lifted early** (for a SelfControl block the answer is always "no"; the iPhone answer depends on the chosen option; for the Mac killer, "in theory yes, but I don't recommend it").
+3. Confirmation must be a **button** or a **typed phrase** (the phrase must include the duration, e.g. "confirm block social sites 2 hours cannot lift early"); **a spoken "yeah" is not accepted**.
+4. **Phone, family, and school email are always allowed** (a code-level allowlist, with an intersection check, §7.4a).
+5. **Rules are written in advance**: `rules.yaml` (e.g. "lock social apps after 1 a.m. every night") is written by a clear-headed Kimi; at execution time she is only responsible for reminding and executing, and cannot raise the stakes on the spot; the per-session cap is set by Kimi.
+6. Creation, triggering, and ending of every block are written to the audit log.
 
 ---
 
-## 8. 模型与成本
+## 8. Models and cost
 
-### 8.1 价格（官方定价页核实，查阅日期 2026-12-01）
+### 8.1 Prices (verified against the official pricing page, retrieved on 2026-12-01)
 
-来源：[platform.claude.com/docs/en/about-claude/pricing](https://platform.claude.com/docs/en/about-claude/pricing)；Haiku 官方产品页：[anthropic.com/claude/haiku](https://anthropic.com/claude/haiku)（只给 $0.10/$0.50 与 >100K 档，**不给缓存命中价**——以定价页为准）。单位：美元 / 百万 token。
+Sources: [platform.claude.com/docs/en/about-claude/pricing](https://platform.claude.com/docs/en/about-claude/pricing); official Haiku product page: [anthropic.com/claude/haiku](https://anthropic.com/claude/haiku) (gives only $0.10/$0.50 and the >100K tier, **not the cache-hit price**—the pricing page is authoritative). Units: USD / million tokens.
 
-| 模型 | 基础输入 | 5 分钟缓存写 | 1 小时缓存写 | **缓存命中** | 输出 |
+| Model | Base input | 5-minute cache write | 1-hour cache write | **Cache hit** | Output |
 |---|---|---|---|---|---|
-| **Claude Haiku 5.5（提示 ≤100K）** | 0.10 | 0.125 | 0.20 | **0.01** | 0.50 |
-| **Claude Haiku 5.5（提示 >100K）** | **0.50** | 0.625 | 1.00 | 0.05 | **2.50** |
-| **Claude Sonnet 5.5** | **2** | 2.50 | 4 | **0.10**（0.05× 基础价） | **10** |
-| Claude Haiku 4.5（对照） | 1 | 1.25 | 2 | 0.10 | 5 |
-| Claude Sonnet 5（对照） | 2 | 2.50 | 4 | 0.20 | 10 |
+| **Claude Haiku 5.5 (prompt ≤100K)** | 0.10 | 0.125 | 0.20 | **0.01** | 0.50 |
+| **Claude Haiku 5.5 (prompt >100K)** | **0.50** | 0.625 | 1.00 | 0.05 | **2.50** |
+| **Claude Sonnet 5.5** | **2** | 2.50 | 4 | **0.10** (0.05× the base price) | **10** |
+| Claude Haiku 4.5 (for comparison) | 1 | 1.25 | 2 | 0.10 | 5 |
+| Claude Sonnet 5 (for comparison) | 2 | 2.50 | 4 | 0.20 | 10 |
 
-要点：
-- **Haiku 与 Sonnet 的缓存命中倍率不同**：Haiku 5.5 是 0.1×（$0.01 = 0.10×0.1），Sonnet 5.5 是 0.05×（$0.10 = 2×0.05）。v2 隐含的「Haiku 命中 $0.10」是错的（$0.10 是 Haiku 4.5 的命中价）。
-- Haiku 5.5 的档位按**单次请求的提示长度**计，**缓存读写 token 也算入提示长度**；超过 100K 的那次请求按高档计，即便部分命中缓存。
-- 批量 API 半价（Haiku 5.5 ≤100K：$0.05/$0.25）；官方页还说明 Claude 4.7 及之后的模型分词器对同样文字约多出 30% token——估算时要留余量。
-- 原文（5252）的 Haiku $0.10/$0.50、Sonnet $2/$10、缓存命中 $0.10 经核实**均成立**；唯独 Haiku 缓存命中要补记为 $0.01。
+Key points:
+- **Haiku and Sonnet have different cache-hit multipliers**: Haiku 5.5 is 0.1× ($0.01 = 0.10×0.1); Sonnet 5.5 is 0.05× ($0.10 = 2×0.05). The "Haiku hit $0.10" implied in v2 was wrong ($0.10 is the hit price of Haiku 4.5).
+- Haiku 5.5 tiers are billed by **the prompt length of a single request**, and **cache-read and cache-write tokens also count toward prompt length**; that request is billed at the higher tier once it exceeds 100K, even if part of it is a cache hit.
+- The Batch API is half price (Haiku 5.5 ≤100K: $0.05/$0.25). The official page also notes that the tokenizer for Claude 4.7 and later models produces about 30% more tokens for the same text—leave headroom when estimating.
+- The source (5252) figures of Haiku $0.10/$0.50, Sonnet $2/$10, and a cache-hit $0.10 were **all confirmed**; the only addition is that the Haiku cache-hit price should be recorded as $0.01.
 
-### 8.2 用量估算（**这是我的假设，不是官方数字**）
+### 8.2 Usage estimates (**these are my assumptions, not official figures**)
 
-官方页没有「每天 20 个任务」这类用量，无法直接推出每月费用。5252 的「每天 20 个任务、每个约 5 万 token、Sonnet 每月 20–30 美元、全用 Haiku 几美元」只能作为假设复算：
+The official pages have no usage figures such as "20 tasks a day," so a monthly cost cannot be derived directly. 5252's "20 tasks a day, about 50,000 tokens each, $20–30 a month on Sonnet, a few dollars if all Haiku" can only be used as a hypothetical recalculation:
 
-- 假设每任务 5 万 token = 4.5 万缓存命中输入 + 3 千新输入 + 2 千输出；每月 600 个任务。
-- Sonnet 5.5：45K×$0.10 + 3K×$2 + 2K×$10 ≈ **$0.03 / 任务 ≈ $18 / 月**（未计缓存写入与更长输出，故 20–30 美元区间在这个假设下大体合理，但对输出量非常敏感）。
-- Haiku 5.5（≤100K）：45K×$0.01 + 3K×$0.10 + 2K×$0.50 ≈ **$0.0018 / 任务 ≈ $1 / 月**。
-- 这些数字**只适用于「Amadeus 大脑走 API」**；本版里复杂任务交给 worker，负载转移，不能直接沿用。4927 的月成本区间（约 0–14 美元）为原文引用，**本次未复核**；Gemini Flash 等其他模型的价格本次没有检索（不在核实清单内）。
+- Assume 50,000 tokens per task = 45,000 cache-hit input + 3,000 new input + 2,000 output; 600 tasks per month.
+- Sonnet 5.5: 45K×$0.10 + 3K×$2 + 2K×$10 ≈ **$0.03 / task ≈ $18 / month** (cache writes and longer outputs are not included, so the $20–30 range is broadly reasonable under this assumption, but it is very sensitive to output volume).
+- Haiku 5.5 (≤100K): 45K×$0.01 + 3K×$0.10 + 2K×$0.50 ≈ **$0.0018 / task ≈ $1 / month**.
+- These numbers **apply only to "Amadeus's brain going through the API"**; in this edition, complex tasks are handed to workers, the load shifts, and the numbers cannot be reused directly. 4927's monthly cost range (about $0–14) is a citation of the source and **was not re-checked this time**; prices for other models such as Gemini Flash were not looked up this time (they were not on the verification list).
 
-### 8.3 Worker 的鉴权、订阅条款与成本
+### 8.3 Worker authentication, subscription terms, and cost
 
-**我读了什么**：Anthropic 的 [Claude Code 法律与合规页](https://code.claude.com/docs/en/legal-and-compliance)、[Consumer Terms](https://www.anthropic.com/legal/consumer-terms)、[Usage Policy](https://www.anthropic.com/legal/aup)、[Agent SDK 概览](https://code.claude.com/docs/en/agent-sdk/overview)、[headless 页](https://code.claude.com/docs/en/headless)、[支持文章 15036540](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)；OpenAI 的 [Terms of Use（EEA/UK 版）](https://openai.com/policies/terms-of-use/)、[Terms of Use（rest-of-world 版）](https://openai.com/policies/row-terms-of-use/)、[Usage Policies](https://openai.com/policies/usage-policies/)、[Codex 非交互页](https://learn.chatgpt.com/docs/non-interactive-mode)，以及搜索结果中出现的 [Codex 认证页](https://developers.openai.com/codex/auth) / [CI/CD 认证页](https://developers.openai.com/codex/auth/ci-cd-auth)（后两页只看到搜索摘要，没打开全文）。
+**What I read**: Anthropic's [Claude Code legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance), [Consumer Terms](https://www.anthropic.com/legal/consumer-terms), [Usage Policy](https://www.anthropic.com/legal/aup), [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview), [headless page](https://code.claude.com/docs/en/headless), [support article 15036540](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan); OpenAI's [Terms of Use (EEA/UK edition)](https://openai.com/policies/terms-of-use/), [Terms of Use (rest-of-world edition)](https://openai.com/policies/row-terms-of-use/), [Usage Policies](https://openai.com/policies/usage-policies/), [Codex non-interactive page](https://learn.chatgpt.com/docs/non-interactive-mode), and, appearing in search results, the [Codex auth page](https://developers.openai.com/codex/auth) / [CI/CD auth page](https://developers.openai.com/codex/auth/ci-cd-auth) (for the last two, only search snippets were seen; the full text was not opened).
 
-**Anthropic（原文要点）**
+**Anthropic (substance of the original)**
 
-- Consumer Terms 第 3 节：禁止「to access the Services through automated or non-human means, whether through a bot, script, or otherwise」，例外是「Except when you are accessing our Services via an Anthropic API Key or where we otherwise explicitly permit it」；第 2 节：不得分享账号登录信息或凭据。**条款正文没有为 Claude Code 单列例外。**
-- 法律与合规页：「Advertised usage limits for Pro, Max, and Ultra plans assume ordinary, individual usage of Claude Code and the Agent SDK」；OAuth 认证「is intended exclusively for purchasers of … subscription plans and is designed to support ordinary use of Claude Code and other native Anthropic applications」；开发者（含用 Agent SDK 的）「should use API key authentication」；不允许第三方开发者提供 Claude.ai 登录或「route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users」，也不得收集/存储/中转 Claude.ai 凭据；同时写明：这「Nor does it prevent an end user from signing in to the unmodified Claude Code binary with their own Claude subscription」。
-- Usage Policy：禁止「Resell, proxy, or otherwise provide access to Claude through unauthorized means」，包括「services that route requests through consumer subscriptions」；**对一般脚本/自动化访问没有规则**，只提到用自动化批量创建账号等。
-- 官方 headless 页**明确把 `claude -p` 作为受支持的非交互用法**来写，支持文章说用 plan 登录时 `-p` 与 Agent SDK「still draw from your subscription limits」。
-- **额度变更的状态**：2026-05 有媒体报道 Anthropic 宣布自 6 月 15 日起程序化调用改走独立额度（[The Register](https://www.theregister.com/ai-ml/2026/05/14/anthropic-tosses-agents-into-the-api-billing-pool/5240748)，二手来源）；但官方支持文章现在写的是「We've paused the previously-announced changes … For now, nothing has changed」。**所以当前（2026-12-01）程序化调用仍计入订阅额度，但这个状态随时可能变**；官方额度页（[管理额外用量](https://support.claude.com/en/articles/12429409-manage-extra-usage-for-paid-claude-plans)）没有区分交互与程序化用量。
+- Consumer Terms section 3: prohibits "to access the Services through automated or non-human means, whether through a bot, script, or otherwise," with the exception "Except when you are accessing our Services via an Anthropic API Key or where we otherwise explicitly permit it"; section 2: account login information or credentials must not be shared. **The body of the terms does not carve out a separate exception for Claude Code.**
+- Legal and compliance page: "Advertised usage limits for Pro, Max, and Ultra plans assume ordinary, individual usage of Claude Code and the Agent SDK"; OAuth authentication "is intended exclusively for purchasers of … subscription plans and is designed to support ordinary use of Claude Code and other native Anthropic applications"; developers (including those using the Agent SDK) "should use API key authentication"; third-party developers are not allowed to offer Claude.ai login or to "route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users," nor to collect/store/relay Claude.ai credentials; it also states that this "Nor does it prevent an end user from signing in to the unmodified Claude Code binary with their own Claude subscription."
+- Usage Policy: prohibits "Resell, proxy, or otherwise provide access to Claude through unauthorized means," including "services that route requests through consumer subscriptions"; **there is no rule on ordinary scripted / automated access**, only mentions of using automation to create accounts in bulk, and the like.
+- The official headless page **explicitly documents `claude -p` as a supported non-interactive usage**; the support article says that when signed in with a plan, `-p` and the Agent SDK "still draw from your subscription limits."
+- **Status of the quota change**: in 2026-05, press reports said Anthropic announced that from June 15, programmatic calls would move onto a separate quota ([The Register](https://www.theregister.com/ai-ml/2026/05/14/anthropic-tosses-agents-into-the-api-billing-pool/5240748), a second-hand source); but the official support article now says "We've paused the previously-announced changes … For now, nothing has changed." **So as of today (2026-12-01), programmatic calls still count against subscription quota, but this status can change at any time**; the official quota page ([Manage extra usage](https://support.claude.com/en/articles/12429409-manage-extra-usage-for-paid-claude-plans)) does not distinguish interactive from programmatic usage.
 
-**OpenAI（原文要点）**
+**OpenAI (substance of the original)**
 
-- Terms of Use（两个版本相同）「What you cannot do」：「Automatically or programmatically extract data or Output」；账号凭据不得分享。**页面不提 Codex，也没有给 Codex/API 单列例外**；API 受另行的 Business Terms 约束。Usage Policies 页**没有**涉及用订阅登录做脚本/CLI 的内容。
-- Codex 官方文档：`codex exec`「reuses saved CLI authentication by default」；同时说「API keys are the right default for automation」；用 ChatGPT 账号跑 CI 是「advanced」做法，须把 `~/.codex/auth.json` 当密码对待，**不要用于公开或开源仓库**。
+- Terms of Use (identical in both editions), "What you cannot do": "Automatically or programmatically extract data or Output"; account credentials must not be shared. **The pages do not mention Codex, and do not carve out a separate exception for Codex/API**; the API is governed by separate Business Terms. The Usage Policies page **does not** cover using a subscription login for scripts/CLI.
+- Codex official docs: `codex exec` "reuses saved CLI authentication by default"; they also say "API keys are the right default for automation"; using a ChatGPT account to run CI is an "advanced" practice, `~/.codex/auth.json` must be treated as a password, and **must not be used in public or open-source repositories**.
 
-**结论（不下合规/违规断言）**
+**Conclusion (no assertion of compliance or non-compliance)**
 
-- 对 **Kimi 在自己 Mac 上、用自己的账号、用未修改的官方 CLI、由自写小程序以非交互方式拉起 `claude -p` / `codex exec`、仅自用、低频**这一场景：**两家条款的正文都没有明确禁止，也没有明确允许**；Consumer Terms 的「bot, script」条款与官方文档把 `-p`/`exec` 当受支持用法并存，存在张力；OpenAI 官方明确说 API Key 才是自动化的默认。Anthropic 对第三方「中转/代理订阅」是明确禁止的。
-- **因此划出的保守边界（写进 Dispatcher 的硬规则）**：①只拉起**未修改的官方 CLI**，**不读取、不复制、不转存**任何 OAuth/`auth.json` 凭据；②只服务 Kimi 一个人，**不对他人开放、不做成产品分发、不共享账号**；③每日任务数上限与重试上限 1，避免像「批量自动化」；④不使用 `--bare`（订阅路径下它也读不到登录）；⑤Agent SDK 默认用 API Key，不用订阅登录；⑥随时能一键切换到 API Key 路径，但**切换到按量计费必须 Kimi 明确批准**。
-- 想要更稳：把 worker 改走 **API Key**（Anthropic 条款对此最清晰；OpenAI 也推荐）。成本见 §8.1–8.2 的方法自行估算。
+- For the scenario of **Kimi, on her own Mac, with her own account, using the unmodified official CLI, with a small self-written program launching `claude -p` / `codex exec` non-interactively, for personal use only, at low frequency**: **the body of both companies' terms neither explicitly prohibits nor explicitly permits it**. There is tension between the Consumer Terms "bot, script" clause and official docs treating `-p`/`exec` as supported usage; OpenAI officially says an API key is the default for automation. Anthropic clearly prohibits third parties "routing / proxying a subscription."
+- **Conservative boundaries drawn from this (written into Dispatcher's hard rules)**: (1) only launch the **unmodified official CLI**; **do not read, copy, or exfiltrate** any OAuth / `auth.json` credentials; (2) serve only Kimi, **do not open it to others, do not ship it as a product, and do not share the account**; (3) a daily task-count cap and a retry cap of 1, to avoid looking like "bulk automation"; (4) do not use `--bare` (on the subscription path it also cannot read the login); (5) the Agent SDK uses an API key by default, not a subscription login; (6) it must always be possible to switch to the API-key path in one step, but **switching to usage-based billing requires Kimi's explicit approval**.
+- For more certainty: switch workers to an **API key** (Anthropic's terms are clearest on this; OpenAI also recommends it). Estimate cost yourself with the method in §8.1–8.2.
 
-**已检索但未能核实**：①多台机器同时登录订阅（远程 worker 场景）是否被允许——搜了条款页与 Codex 认证页摘要，没有明确条文；②Claude Pro 在程序化调用下的具体额度数字——官方支持文章没有给出数值。
+**Searched but could not verify**: (1) whether signing into a subscription on multiple machines at once (the remote-worker scenario) is allowed—terms pages and Codex auth-page snippets were searched, with no explicit provision; (2) concrete quota numbers for Claude Pro under programmatic calls—the official support article does not give figures.
 
-**三条路径**
+**Three paths**
 
-| 路径 | 做法 | 优点 | 风险 |
+| Path | Approach | Pros | Risks |
 |---|---|---|---|
-| A 订阅登录（本机 CLI） | `claude`/`codex` 用已登录账号，Dispatcher 只拉起进程 | 不额外付费 | 条款灰区；额度规则可能变；自动重试更快耗尽额度 |
-| B API Key | Anthropic Console Key / OpenAI Key（Codex 官方支持 `CODEX_API_KEY` 单次注入；Claude 用 `ANTHROPIC_API_KEY`） | 条款最清晰；可设 `--max-budget-usd` | 按量计费，agent 多轮调用花费难预测 |
-| C 混合 | 日常 A；A 不可用或需要 SDK 时，Kimi 确认后切 B | 兼顾成本与韧性 | 切换必须经批准，不自动切 |
+| A Subscription login (local CLI) | `claude`/`codex` use the already-signed-in account; Dispatcher only launches the process | No extra payment | Terms gray area; quota rules may change; automatic retries exhaust quota faster |
+| B API key | Anthropic Console key / OpenAI key (Codex officially supports one-shot injection of `CODEX_API_KEY`; Claude uses `ANTHROPIC_API_KEY`) | Clearest terms; `--max-budget-usd` can be set | Usage-based billing; spend from multi-turn agent calls is hard to predict |
+| C Hybrid | A for daily use; when A is unavailable or the SDK is needed, switch to B after Kimi confirms | Balances cost and resilience | The switch must be approved; it must not be automatic |
 
-### 8.4 成本控制硬规则（代码里）
+### 8.4 Cost-control hard rules (in code)
 
-每任务 `max_minutes`、`max_events`；每日任务数上限、重试上限 1；周报统计各 worker 调用次数与（`total_cost_usd` 的）估计花费（官方称其为客户端估计）；走 API 时 `--max-budget-usd` 与月度硬上限，超出停止委派并告知 Kimi。
+Per task, `max_minutes` and `max_events`; a daily task-count cap and a retry cap of 1; the weekly report counts calls per worker and estimated spend (from `total_cost_usd`; official docs call this a client-side estimate); on the API path, `--max-budget-usd` and a monthly hard cap; if exceeded, stop delegating and tell Kimi.
 
 ---
 
-## 9. 风险总表
+## 9. Master risk table
 
-| 风险 | 级别 | 缓解 |
+| Risk | Level | Mitigation |
 |---|---|---|
-| 8GB 内存不足（本机 worker） | 高 | §6.7：并发 1、压力检查、实测；备选远程 worker |
-| 订阅/ToS 灰区与额度规则变动 | 高 | §8.3：保守边界、API Key 退路 |
-| 强制屏蔽能力不及预期（Mac→iPhone 无证据；iPhone/Mac 应用只是软约束） | 高 | §7.4：按能做到的方案改写；不夸大承诺 |
-| SelfControl 块不可撤销导致误锁 | 中高 | 同意规则 + 打字短语含时长 + 单次上限 + 管理员密码弹窗保留 + 放行名单交集检查 |
-| worker 越权或误删 | 高 | §5.2、§6.9：plan_only 无写工具、清单由 Amadeus 执行、危险参数硬拒绝 |
-| 提示注入（网页、worker 输出） | 高 | §5.5 |
-| Codex 等待批准而卡住 | 中 | §6.9：停滞检测、不绕过、Codex 默认只读 |
-| 任务失控、重复计费 | 中 | 超时、事件上限、重试上限、独立停止按钮 |
-| CLI 升级导致接口变化 | 中 | 锁版本、结果以文件为准、解析容错；Mac 上复核 help |
-| OLV v1 冻结 / v2 重写 | 中 | 改动保持浅；工具与 Dispatcher 都是独立 MCP |
-| 人设被工具淹没 | 中 | 委派后只汇报摘要；人设示例化 |
-| 学习效果取决于教学设计（4927） | 中 | 先让你试、再给提示；答案来自讲义/官方解答 |
-| 红莉栖形象版权 | 中 | 自用；公开版换原创角色；模型来源见 §10.2 |
-| 工作量过大、任务中心挤占思维诊断 | 中 | 阶段化；v0.5 内 Dispatcher 排最后；v1.0 起思维诊断优先 |
+| Insufficient 8GB memory (local workers) | High | §6.7: concurrency 1, pressure checks, measurement; remote workers as a backup |
+| Subscription / ToS gray area and changing quota rules | High | §8.3: conservative boundaries, API-key fallback |
+| Forced blocking weaker than expected (no evidence for Mac→iPhone; iPhone / Mac apps are only soft constraints) | High | §7.4: rewrite to what can actually be done; do not over-promise |
+| A SelfControl block cannot be undone, leading to a mistaken lock | Medium-high | Consent rules + a typed phrase that includes duration + a per-session cap + keep the administrator-password dialog + allowlist intersection check |
+| A worker oversteps or deletes by mistake | High | §5.2, §6.9: plan_only has no write tools, the list is executed by Amadeus, dangerous flags are hard-rejected |
+| Prompt injection (web pages, worker output) | High | §5.5 |
+| Codex stalls waiting for approval | Medium | §6.9: stall detection, no bypass, Codex is read-only by default |
+| Runaway tasks, double billing | Medium | Timeouts, event caps, retry cap, an independent Stop button |
+| A CLI upgrade changes the interface | Medium | Pin the version, files are the authoritative result, parse defensively; re-check help on the Mac |
+| OLV v1 frozen / v2 being rewritten | Medium | Keep changes shallow; tools and Dispatcher are all independent MCP servers |
+| Persona drowned out by tools | Medium | After delegation, report only a summary; persona via examples |
+| Learning effect depends on instructional design (4927) | Medium | Let you try first, then give a hint; answers come from lecture notes / official solutions |
+| Copyright in the Kurisu likeness | Medium | Personal use; public version switches to an original character; model sources in §10.2 |
+| Workload too large; the task hub crowds out thinking diagnosis | Medium | Stage it; inside v0.5, Dispatcher comes last; from v1.0, thinking diagnosis has priority |
 
 ---
 
-## 10. 修订后的路线图
+## 10. Revised roadmap
 
-### 10.1 版本路线
+### 10.1 Version roadmap
 
-**v0.1（约 4 周）：会动、能聊** —— §3.1 流水线 + OLV 跑通 + 红莉栖人设与 Live2D。
-- 设计定稿：废纸篓文件工具（Finder/`trash` 的实测结论、路径检查、日志格式）；任务账本表结构（只设计）。
+**v0.1 (about 4 weeks): moves, and can chat** — the §3.1 pipeline + OLV running + the Kurisu persona and Live2D.
+- Design finalized: the Trash-aware file tool (measured conclusions for Finder / `trash`, path checks, log format); the task-ledger table structure (design only).
 
-**v0.5（再约 6 周，允许顺延）：生活秘书 + 最小任务中心**。内部优先级：**① 学习模式 / 退出 / 睡眠 / 开机简报 / 日历 / web search → ② 深夜提醒与强制屏蔽（含同意规则）→ ③ Dispatcher MVP**。
-- 增（任务中心，排在最后）：worker 可行性 spike；Dispatcher MVP：只支持 Claude（`claude -p` 子进程）、**plan_only 模式**、并发 1（设计选择）、专属目录、取消、超时、`max_events`、SQLite 账本、弹窗与「停」按钮。
-- 推迟：Codex worker（v0.5 末或 v1.0 初，视 spike 与受管策略）；execute 模式与权限桥；Agent SDK 后端；远程 worker；并发 >1。
-- 若 §6.2 三个条件任一不满足，任务中心降级为手动触发或 API Key，**不影响 v0.5 其他功能**。
+**v0.5 (about 6 more weeks, slip allowed): life secretary + a minimal task hub**. Internal priorities: **(1) study mode / exit / sleep / boot briefing / calendar / web search → (2) late-night reminders and forced blocking (including consent rules) → (3) Dispatcher MVP**.
+- Add (task hub, scheduled last): a worker feasibility spike; Dispatcher MVP: Claude only (`claude -p` subprocess), **plan_only mode**, concurrency 1 (a design choice), a dedicated directory, cancellation, timeouts, `max_events`, the SQLite ledger, the dialog and a "Stop" button.
+- Defer: the Codex worker (end of v0.5 or start of v1.0, depending on the spike and managed policy); execute mode and the permission bridge; the Agent SDK backend; remote workers; concurrency >1.
+- If any of the three conditions in §6.2 is not met, the task hub degrades to manual triggers or an API key, **without affecting the other v0.5 features**.
 
-**v1.0（一个学期）：学习搭档——思维诊断（主打）**
-- **思维诊断**：
-  - 输入：**出声思维录音 + 手写作业照片**、最终答案、官方解答。只要求说出想法，不要求边做边讲解（出声思维基本不影响表现，解释想法会提高表现，从而污染诊断）。
-  - 每道题：模型对照官方解答，用 **Schoenfeld episodes**（读题、分析、计划、实施、探索、验证）画过程时间线，再找出元认知层面的关键时刻（读完题直接动笔、卡很久不换方法、得到答案不检查），**每个时刻引用转写原文作证据**。
-  - 类别由模型自己发现、合并、命名，不预设清单；类别表有版本，改名/合并时记新旧对应，便于比较趋势。你只确认事实（「当时你是这么想的吗」），不管分类。
-  - **元认知辅导**：只纠正元认知和习惯，**不是「快速学会奥数逻辑」**（练习仍然必要；知识缺口只记一笔，交给刷题与复习调度，如 FSRS）。
-  - **长期统计**：每两周评价：审题、计划、监控、换策略、检查几个维度的水平与典型片段、较上期变化、下阶段只练的一个习惯。
-  - **基于官方解答的演示**：示范高手思路时尽量基于官方解答，防止模型现编。
-  - 防讨好：每个结论要有原文引用；生成时附上期评价并要求指出没进步的地方；实验期固定模型版本。
-  - **先以一门课试点（如热力学）4–8 周**，冻结类别表，看最常见的元认知问题是否减少；开始前用你确认过的 20–30 道题检查模型判断是否靠谱。
-- 任务中心完善（Dispatcher 无需改动）：自建 harness 成为大脑；Codex worker；SDK 后端（若 §8.3 认证路径允许）；决策规则 A/B 调优；远程 worker 评估。
-- **硬规则：委派/任务中心不得挤占思维诊断的开发时间；人力不足时，任务中心维持 v0.5 水平。**
+**v1.0 (one semester): study partner—thinking diagnosis (the flagship)**
+- **Thinking diagnosis**:
+  - Inputs: **think-aloud recordings + photos of handwritten homework**, the final answer, and the official solution. Only thinking out loud is required, not a running commentary while solving (think-aloud basically does not affect performance; explaining one's thinking raises performance and thereby contaminates the diagnosis).
+  - For each problem: the model compares against the official solution, draws a process timeline with **Schoenfeld episodes** (reading, analysis, planning, implementation, exploration, verification), then finds critical moments at the metacognitive level (starting to write immediately after reading the problem, staying stuck a long time without changing method, not checking after getting an answer), **citing the transcript as evidence for each moment**.
+  - Categories are discovered, merged, and named by the model itself, with no preset list; the category table is versioned, and renames / merges record the old-to-new mapping so trends can be compared. You only confirm facts ("is that what you were thinking at the time"), not the classification.
+  - **Metacognitive coaching**: only corrects metacognition and habits; it is **not "quickly learn olympiad math logic"** (practice is still necessary; knowledge gaps are noted in one line and handed to practice and review scheduling, e.g. FSRS).
+  - **Long-term statistics**: every two weeks, evaluate the level and typical excerpts on dimensions such as reading the problem, planning, monitoring, changing strategy, and checking, the change from the previous period, and the single habit to practice in the next stage.
+  - **Demonstrations based on official solutions**: when demonstrating an expert's approach, stay as close as possible to the official solution, to keep the model from inventing one.
+  - Anti-sycophancy: every conclusion needs a citation from the original; when generating, attach the previous evaluation and require pointing out where there was no progress; freeze the model version during the experiment period.
+  - **First pilot one course (e.g. thermodynamics) for 4–8 weeks**, freeze the category table, and see whether the most common metacognitive problems decrease; before starting, use 20–30 problems you have confirmed to check whether the model's judgments are sound.
+- Completing the task hub (Dispatcher itself need not change): the self-built harness becomes the brain; the Codex worker; the SDK backend (if the §8.3 auth path allows); A/B tuning of the decision rules; evaluation of remote workers.
+- **Hard rule: delegation / the task hub must not crowd out development time for thinking diagnosis; if there is not enough capacity, the task hub stays at the v0.5 level.**
 
-### 10.2 Live2D 模型与版权（落到第 1–2 周的操作里）
+### 10.2 Live2D models and copyright (folded into week 1–2 operations)
 
-- 顺序：先**原样**跑通 OLV（云端 LLM key + Edge TTS + sherpa-onnx）→ 再换红莉栖人设（20–30 条示例、1–3 句、情绪标签）→ 再换 Live2D 模型（**Cubism 3+**，`.model3.json`，在 `model_dict.json` 里配置情绪映射）。
-- 候选来源（来自对话摘要，**下载前自己看各仓库 LICENSE，本次没有逐个核对**）：RealAmadeus 模型（Cubism 5，**CC BY-NC 4.0**，经 AmadeusMobile 仓库）；handsome90415/kurisu-live2d-runtime；Lx1228/Amadeus2026（`public/live2d/kurisu`）；afterRain-2005/Amadeus（10 种情绪动作映射）；reflectors02/Amadeus-Project。
-- **版权限制**：CC BY-NC 4.0 意味着**非商业**并需署名；**从游戏解包的模型属于 MAGES，仅限个人使用**；两者都不能进入公开/商业版本。公开版本换原创角色。OLV 本体 MIT，但 Live2D 示例模型许可另计。
+- Order: first get OLV running **as-is** (cloud LLM key + Edge TTS + sherpa-onnx) → then switch to the Kurisu persona (20–30 examples, 1–3 sentences, emotion tags) → then switch the Live2D model (**Cubism 3+**, `.model3.json`, with emotion mapping configured in `model_dict.json`).
+- Candidate sources (from the conversation summary; **look at each repository's LICENSE yourself before downloading; they were not checked one by one this time**): the RealAmadeus model (Cubism 5, **CC BY-NC 4.0**, via the AmadeusMobile repository); handsome90415/kurisu-live2d-runtime; Lx1228/Amadeus2026 (`public/live2d/kurisu`); afterRain-2005/Amadeus (10 emotion-motion mappings); reflectors02/Amadeus-Project.
+- **Copyright limits**: CC BY-NC 4.0 means **non-commercial** and attribution is required; **models unpacked from the game belong to MAGES and are for personal use only**; neither may enter a public / commercial version. A public version switches to an original character. OLV itself is MIT, but licenses for the sample Live2D models are separate.
 
-### 10.3 前 8 周与学习计划
+### 10.3 The first 8 weeks and the study plan
 
-**学习计划（与 v0.1 前 3 周并行）**
-- 第 1 周：3Blue1Brown 神经网络/Transformer 系列 + Karpathy「Let's build GPT」。
-- 第 2 周：API 脚本、JSON 输出、人设、few-shot、function calling。
-- 第 3 周：Anthropic「Building effective agents」+ 从零写约 **100 行、带 2 个工具**的 harness；可顺带加一个「拉起子进程并流式读取 stdout」的小练习，为 Dispatcher 做准备（练习用 `claude -p --output-format stream-json --verbose` 或 `codex exec --json` 的事件流）。
+**Study plan (in parallel with the first 3 weeks of v0.1)**
+- Week 1: 3Blue1Brown neural-network / Transformer series + Karpathy "Let's build GPT."
+- Week 2: API scripts, JSON output, persona, few-shot, function calling.
+- Week 3: Anthropic "Building effective agents" + writing from scratch a harness of about **100 lines with 2 tools**; optionally add a small exercise that "launches a subprocess and streams stdout," as preparation for Dispatcher (use the event stream of `claude -p --output-format stream-json --verbose` or `codex exec --json`).
 
-**前 8 周**
+**The first 8 weeks**
 
-| 周 | 内容 |
+| Week | Work |
 |---|---|
-| 1–2 | 跑通 OLV（原样）→ 红莉栖人设 → Live2D；云端模型语音聊 10 分钟；配置 filesystem MCP 的路径白名单；**在 Mac 上实测废纸篓（Finder `delete` 与 `trash` 的「放回原处」）**；**亲手搭一次「设置专注模式」快捷指令并验证 iPhone 同步** |
-| 3–4 | 自写核心服务：日历每分钟轮询 timer、事件 debounce、门卫、Context Builder、`today.json` + 发言日志、JSON 校验；**第 4 周 spike（约一天）**：在 Mac 上复跑 `claude --help`/`codex exec --help`；全开状态测内存；测 `claude -p`/`codex exec` 的流式输出、取消（SIGINT/SIGTERM/进程组）、`dontAsk`+`--add-dir` 读取、Codex 受管策略下的批准行为；iPhone 上测「专注模式触发 Jomo」；SelfControl CLI 测一个 5 分钟的块（先确认管理员密码弹窗与应急处理）；结论写入文档，判定 §6.2 三条件 |
-| 5–6 | 记忆（每晚实验室日志）与离线提醒测试；**学习模式 / 退出 / 睡眠 / 开机简报 / 日历提议-确认 / web search**（v0.5 优先级①）；本地小模型做事件分类**推迟**（8GB 下争内存且非必需） |
-| 7–8 | **深夜提醒 + 强制屏蔽同意规则 + SelfControl 与 Mac 应用杀手**（优先级②）；接入一门课讲义，第一版学习模式配套的复习卡片；Dispatcher MVP 若本阶段排不下就顺延到 v0.5 末（9–10 周） |
+| 1–2 | Get OLV running (as-is) → Kurisu persona → Live2D; 10 minutes of voice chat with a cloud model; configure the filesystem MCP path allowlist; **on the Mac, measure Trash ("Put Back" for Finder `delete` and `trash`)**; **build a "Set Focus" Shortcut by hand once and verify iPhone sync** |
+| 3–4 | Self-written core service: a calendar-polling timer every minute, event debounce, Gatekeeper, Context Builder, `today.json` + speech log, JSON validation; **week-4 spike (about one day)**: re-run `claude --help` / `codex exec --help` on the Mac; measure memory with everything on; measure `claude -p` / `codex exec` streaming output, cancellation (SIGINT/SIGTERM/process group), `dontAsk`+`--add-dir` reads, and Codex approval behavior under a managed policy; on the iPhone, measure "Focus triggers Jomo"; with the SelfControl CLI, test a 5-minute block (first confirm the administrator-password dialog and emergency handling); write the conclusions into the docs and judge the three §6.2 conditions |
+| 5–6 | Memory (a nightly lab log) and offline-reminder tests; **study mode / exit / sleep / boot briefing / calendar propose-and-confirm / web search** (v0.5 priority 1); a local small model for event classification is **deferred** (it competes for memory on 8GB and is not required) |
+| 7–8 | **Late-night reminders + forced-blocking consent rules + SelfControl and the Mac app killer** (priority 2); hook up one course's lecture notes and a first version of study-mode review cards; if the Dispatcher MVP does not fit this stage, slip it to the end of v0.5 (weeks 9–10) |
 
 ---
 
-## 11. 来源
+## 11. Sources
 
-**本机实测（2026-12-01，Linux 沙盒，非用户 Mac）**：`claude --help`（2.1.333）、`codex --version`（codex-cli 0.172.0）、`codex exec --help`、`codex exec resume --help`、`codex --help`、`codex app-server --help`、`codex mcp --help`、`codex mcp-server --help`（返回顶层 help，说明无此子命令）。结论摘要：`claude` 无 `--max-turns`；有 `--max-budget-usd`、`--output-format text|json|stream-json`、`--resume`、`--permission-mode`（acceptEdits/auto/bypassPermissions/manual/dontAsk/plan）、`--permission-prompts host|none`、`--restricted`、`--json-schema`；`--permission-prompt-tool` 只出现在 `--permission-prompts` 的说明里；`codex exec` 有 `--json`、`-o/--output-last-message`、`-s read-only|workspace-write|danger-full-access`、`--skip-git-repo-check`、`--approve-for-me`、`resume` 子命令、`--ephemeral`，无 `-a`。
+**Measured on this machine (2026-12-01, Linux sandbox, not the user's Mac)**: `claude --help` (2.1.333), `codex --version` (codex-cli 0.172.0), `codex exec --help`, `codex exec resume --help`, `codex --help`, `codex app-server --help`, `codex mcp --help`, `codex mcp-server --help` (returned top-level help, showing there is no such subcommand). Summary of conclusions: `claude` has no `--max-turns`; it has `--max-budget-usd`, `--output-format text|json|stream-json`, `--resume`, `--permission-mode` (acceptEdits/auto/bypassPermissions/manual/dontAsk/plan), `--permission-prompts host|none`, `--restricted`, `--json-schema`; `--permission-prompt-tool` appears only in the description of `--permission-prompts`; `codex exec` has `--json`, `-o/--output-last-message`, `-s read-only|workspace-write|danger-full-access`, `--skip-git-repo-check`, `--approve-for-me`, a `resume` subcommand, and `--ephemeral`, and has no `-a`.
 
 **Anthropic**
-- 定价：https://platform.claude.com/docs/en/about-claude/pricing ；Haiku 产品页：https://anthropic.com/claude/haiku
-- Claude Code 非交互模式：https://code.claude.com/docs/en/headless
-- 法律与合规：https://code.claude.com/docs/en/legal-and-compliance
-- Agent SDK 概览：https://code.claude.com/docs/en/agent-sdk/overview
-- Consumer Terms：https://www.anthropic.com/legal/consumer-terms ；Usage Policy：https://www.anthropic.com/legal/aup
-- 支持文章（Agent SDK 与 plan，含暂停说明）：https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan
-- 管理额外用量（未涉及程序化用量）：https://support.claude.com/en/articles/12429409-manage-extra-usage-for-paid-claude-plans
-- 二手报道（已被官方暂停说明取代）：https://www.theregister.com/ai-ml/2026/05/14/anthropic-tosses-agents-into-the-api-billing-pool/5240748
+- Pricing: https://platform.claude.com/docs/en/about-claude/pricing ; Haiku product page: https://anthropic.com/claude/haiku
+- Claude Code non-interactive mode: https://code.claude.com/docs/en/headless
+- Legal and compliance: https://code.claude.com/docs/en/legal-and-compliance
+- Agent SDK overview: https://code.claude.com/docs/en/agent-sdk/overview
+- Consumer Terms: https://www.anthropic.com/legal/consumer-terms ; Usage Policy: https://www.anthropic.com/legal/aup
+- Support article (Agent SDK and plan, including the pause notice): https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan
+- Manage extra usage (does not cover programmatic usage): https://support.claude.com/en/articles/12429409-manage-extra-usage-for-paid-claude-plans
+- Second-hand reporting (superseded by the official pause notice): https://www.theregister.com/ai-ml/2026/05/14/anthropic-tosses-agents-into-the-api-billing-pool/5240748
 
 **OpenAI**
-- Codex 非交互模式：https://learn.chatgpt.com/docs/non-interactive-mode （由 https://developers.openai.com/codex/noninteractive 重定向而来）
-- Codex 认证（仅见搜索摘要）：https://developers.openai.com/codex/auth ；CI/CD 认证：https://developers.openai.com/codex/auth/ci-cd-auth
-- Terms of Use：https://openai.com/policies/terms-of-use/ 、https://openai.com/policies/row-terms-of-use/ ；Usage Policies：https://openai.com/policies/usage-policies/
+- Codex non-interactive mode: https://learn.chatgpt.com/docs/non-interactive-mode (redirected from https://developers.openai.com/codex/noninteractive)
+- Codex auth (search snippets only): https://developers.openai.com/codex/auth ; CI/CD auth: https://developers.openai.com/codex/auth/ci-cd-auth
+- Terms of Use: https://openai.com/policies/terms-of-use/ , https://openai.com/policies/row-terms-of-use/ ; Usage Policies: https://openai.com/policies/usage-policies/
 
-**Open-LLM-VTuber**：https://docs.llmvtuber.com/en/docs/user-guide/mcp/overview （`…/user-guide/backend/mcp` 为 404，未使用）
+**Open-LLM-VTuber**: https://docs.llmvtuber.com/en/docs/user-guide/mcp/overview (`…/user-guide/backend/mcp` is 404 and was not used)
 
-**系统与屏蔽**
-- SelfControl：https://selfcontrolapp.com/ ；CLI：https://github.com/SelfControlApp/selfcontrol/wiki/Running-SelfControl-from-the-Terminal ；FAQ：https://github.com/SelfControlApp/selfcontrol/wiki/FAQ
-- Jomo 快捷指令：https://help.jomo.so/en/article/how-to-use-jomo-with-siri-shortcuts-17p3ehp/
-- 专注模式跨设备共享：https://support.apple.com/guide/mac-help/mchl74e8c77b/mac ；Mac 上设置专注模式（未涉及快捷指令动作）：https://support.apple.com/guide/mac-help/set-up-a-focus-to-reduce-distractions-mchl613dc43f/mac
-- `shortcuts` 命令行：https://support.apple.com/guide/shortcuts-mac/run-shortcuts-from-the-command-line-apd455c82f02/mac
-- 废纸篓：https://formulae.brew.sh/formula/trash ；https://github.com/sindresorhus/macos-trash
+**System and blocking**
+- SelfControl: https://selfcontrolapp.com/ ; CLI: https://github.com/SelfControlApp/selfcontrol/wiki/Running-SelfControl-from-the-Terminal ; FAQ: https://github.com/SelfControlApp/selfcontrol/wiki/FAQ
+- Jomo Shortcuts: https://help.jomo.so/en/article/how-to-use-jomo-with-siri-shortcuts-17p3ehp/
+- Focus sharing across devices: https://support.apple.com/guide/mac-help/mchl74e8c77b/mac ; Set up a Focus on Mac (does not cover the Shortcuts action): https://support.apple.com/guide/mac-help/set-up-a-focus-to-reduce-distractions-mchl613dc43f/mac
+- `shortcuts` command line: https://support.apple.com/guide/shortcuts-mac/run-shortcuts-from-the-command-line-apd455c82f02/mac
+- Trash: https://formulae.brew.sh/formula/trash ; https://github.com/sindresorhus/macos-trash
 
-**未复核的原文引用**：5252 与 4927 中的项目、市场与研究引用（含 Agent SDK 安装要求、哈佛导师试验、Schoenfeld/出声思维文献等）、Live2D 模型仓库的许可证、4927 的月成本区间；Gemini 等其他模型价格。
+**Source citations not re-checked**: project, market, and research citations in 5252 and 4927 (including Agent SDK install requirements, the Harvard tutor experiment, Schoenfeld / think-aloud literature, and so on), licenses of the Live2D model repositories, 4927's monthly cost range; prices of other models such as Gemini.
 
-**已检索但未能核实**：快捷指令「设置专注模式」动作的官方说明；Mac 触发 iPhone 上 Jomo 的官方说明；iPhone 快捷指令是否有「专注模式开启」触发器并能调用 Jomo；多机登录订阅的条款；Codex 的 SIGTERM/批准回传（app-server）行为；SelfControl 最长时长与卡死应急页；`trash`/`macos-trash` 的「放回原处」是否在目标 macOS 版本上可靠。检索范围见各节。
+**Searched but could not verify**: official documentation of the Shortcuts "Set Focus" action; official documentation of a Mac triggering Jomo on the iPhone; whether iPhone Shortcuts have a "Focus turns on" trigger and can call Jomo; terms for signing into a subscription on multiple machines; Codex SIGTERM / approval-pass-back (app-server) behavior; SelfControl maximum duration and the stuck-block emergency page; whether "Put Back" for `trash` / `macos-trash` is reliable on the target macOS version. Search scope is given in the individual sections.
 
 ---
 
-## 附录 A：Dispatcher MCP 工具接口草案
+## Appendix A: Draft Dispatcher MCP tool interface
 
-| 工具 | 参数 | 说明 |
+| Tool | Parameters | Description |
 |---|---|---|
-| `delegate_task` | `summary, worker(auto/claude/codex), folder, mode(plan_only/execute_in_sandbox), max_minutes, max_events` | 入队；`mode` 默认且 v0.5 仅允许 `plan_only`；`folder` 必须在白名单内；**不含 `max_turns`**，上限由 Dispatcher 按事件流计数强制；走 API Key 时内部附加 `--max-budget-usd` |
-| `task_status` | `task_id` | 状态、最近事件摘要、已用时间 |
-| `task_list` | `filter(running/queued/recent)` | 列表 |
-| `task_cancel` | `task_id` | SIGINT→SIGTERM→SIGKILL（进程组），状态 cancelled |
-| `task_reply` | `task_id, text` | 回答 worker 的澄清/批准请求；用 `--resume` / `codex exec resume` |
+| `delegate_task` | `summary, worker(auto/claude/codex), folder, mode(plan_only/execute_in_sandbox), max_minutes, max_events` | Enqueue; `mode` defaults to, and in v0.5 only allows, `plan_only`; `folder` must be on the allowlist; **does not include `max_turns`**; the cap is enforced by Dispatcher counting the event stream; on the API-key path, `--max-budget-usd` is attached internally |
+| `task_status` | `task_id` | State, summary of the most recent event, time used |
+| `task_list` | `filter(running/queued/recent)` | List |
+| `task_cancel` | `task_id` | SIGINT→SIGTERM→SIGKILL (process group), state cancelled |
+| `task_reply` | `task_id, text` | Answer a worker's clarification / approval request; uses `--resume` / `codex exec resume` |
 
-所有调用先过权限层并写日志；`delegate_task` 属「需确认」档，只读调研类可配置为自动放行。
+Every call first goes through the permission layer and is logged; `delegate_task` is in the "requires confirmation" tier; read-only research-style tasks can be configured to auto-allow.
 
-## 附录 B：自检清单（本次修订）
+## Appendix B: Self-check list (this revision)
 
-- [x] 原指示 1：方案比较、路线图、风险、来源中不含已放弃的路线（方案比较为三个方案）。
-- [x] 原指示 2：Amadeus 是多 agent 任务中心；保留独立 Dispatcher MCP、并发 1（设计选择）、worker 默认产出清单由 Amadeus 受控工具执行、不绕过权限、Codex 批准停滞处理，并按核实结果修正细节。
-- [x] 原指示 3：删除 = 移入废纸篓，禁用 `rm`，越界禁止，记日志，批量先计划后确认；已核实 Homebrew `trash` / `macos-trash`，`trash-put` 仅检索到、不推荐。
-- [x] 要求 A：CLI（本机 help + 官方文档）、OLV MCP、SelfControl/Jomo/专注模式、价格、订阅条款均已亲自核实并给出 URL；未能核实处写明检索范围。
-- [x] 要求 B：①Haiku 缓存命中 $0.01、>100K 档 $0.50/$2.50、Sonnet 5.5 $2/$10 与 $0.10 已按官方页确认；②§4.3 交叉引用改为 §6.3；③已移除 `--max-turns`，改由 Dispatcher 强制，API 路径用 `--max-budget-usd`；④并发 1 改为设计选择，可行性条件只留三项。
-- [x] 对话要点：v0.1 流水线、目标分层、学习计划、OLV 细节与浅改原则、模型来源与版权、v0.5 全部功能与同意规则（按真实限制改写）、v1.0 思维诊断、能力边界均已写入正文。
+- [x] Original instruction 1: the option comparison, roadmap, risks, and sources do not contain the abandoned route (the option comparison has three options).
+- [x] Original instruction 2: Amadeus is a multi-agent task hub; an independent Dispatcher MCP is kept, concurrency is 1 (a design choice), workers by default produce a list that Amadeus's controlled tools execute, permissions are not bypassed, Codex approval stalls are handled, and details were corrected from verification results.
+- [x] Original instruction 3: delete = move to the Trash, `rm` is disabled, out-of-scope paths are forbidden, it is logged, and batch operations plan first then confirm; Homebrew `trash` / `macos-trash` were verified; `trash-put` was only found in search and is not recommended.
+- [x] Requirement A: the CLI (local help + official docs), OLV MCP, SelfControl / Jomo / Focus, prices, and subscription terms were all verified in person with URLs given; where verification failed, the search scope is stated.
+- [x] Requirement B: (1) Haiku cache hits $0.01, the >100K tier $0.50/$2.50, and Sonnet 5.5 $2/$10 and $0.10 were confirmed against the official page; (2) the §4.3 cross-reference was changed to §6.3; (3) `--max-turns` was removed, enforcement is by Dispatcher, and the API path uses `--max-budget-usd`; (4) concurrency 1 was changed to a design choice, and only three feasibility conditions remain.
+- [x] Conversation notes: the v0.1 pipeline, goal tiers, study plan, OLV details and the shallow-change principle, model sources and copyright, all v0.5 features and consent rules (rewritten to real limits), v1.0 thinking diagnosis, and capability boundaries have all been written into the body.
