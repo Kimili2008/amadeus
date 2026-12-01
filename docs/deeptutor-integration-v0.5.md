@@ -148,7 +148,7 @@ All tools go through the permission layer and the audit log (v3 §5.6). **The se
 | `review_grade` | `card_id, self_rating: again/hard/good/easy, answer_text?` | `{next_due}` | **Pure code**: SM-2 update + `review_events` + `attempts`. Refuses if not revealed |
 | `card_explain` | `card_id, question?` | `{explanation, source}` | Only when Kimi asks "why?". LLM on the card's source pages |
 | `hint` | `problem_ref/text, level 1–4, pages?` | `{hint, level, provenance, verified, source}` | Pull only (§5). Level n requires level n−1 or an explicit "just show me". Level 4 returns **only the official final answer**. See §5.1 for provenance labels and the answer check |
-| `answers_ask` | `sheet_file, question_no?` | `{has_user_answers}` | First step of answer sourcing (§5.2): Kimi is asked whether she has her own answers or answer files for this sheet/question. Never calls the AI |
+| `answers_ask` | `sheet_file` | `{has_user_answers}` | First step of answer sourcing (§5.2): Kimi is asked once per problem sheet whether she has her own answers or answer files for it. The reply is stored per sheet and never asked again. Never calls the AI |
 | `answers_add_user` | `sheet_file, question_no?, final_answer? or answer_file?` | `{added}` | Stores Kimi's own answers (typed, spoken or from a file she points to; files must be on the allowlist) with `status=user_provided` |
 | `answers_extract` | `sheet_file, question_nos?` | `{extracted, flagged}` | Only called after `answers_ask` returned no user answers for those questions. AI reads the problem-sheet PDF and writes final answers to `official_answers` with `status=extracted` (§5.2). Low-confidence items get `status=flagged` and no answer value |
 | `answers_review` | `sheet?, status?` | list of answers with file, page, question no., confidence | For Kimi's spot-checks |
@@ -185,7 +185,7 @@ Kimi's problem sheets come with **official final answers only, no worked solutio
 ### 5.2 Answer sourcing: Kimi's own answers first, then AI extraction
 
 **Sourcing order (enforced in code):**
-1. When a sheet or question first needs an answer (a hint request, or Kimi adds a sheet), Amadeus **asks Kimi whether she has her own answers or answer files** for it (`answers_ask`). This is a reply in an ongoing conversation, not proactive speech.
+1. **Once per problem sheet** (decided by Kimi), the first time a sheet needs an answer (a hint request, or Kimi adds the sheet), Amadeus **asks Kimi whether she has her own answers or answer files** for that sheet (`answers_ask`). The reply is stored per sheet and never asked again for that sheet. This is a reply in an ongoing conversation, not proactive speech.
 2. If she does, they are stored with `answers_add_user` as `status=user_provided`, `source=user`, with the same provenance fields (sheet file, page if known, question number, and the answer file path if any). If she points to an answer file, the AI may read that file to transcribe it, but rows still count as `user_provided`, with low-confidence transcriptions flagged for her to check.
 3. **Only if she has none** for those questions does `answers_extract` run on the sheet PDFs. The server refuses `answers_extract` for questions that already have a `user_provided` answer or where `answers_ask` hasn't been answered.
 4. **Priority:** `user_provided` answers always win over extracted ones. If both exist (e.g. she adds her own later), the extracted row is kept for audit but not used; a disagreement between them is shown to her once, never silently resolved.
@@ -291,7 +291,7 @@ criteria:
 8. Western Philosophy: do the sheets have any official answers at all (e.g. model points or reading lists), or only essay questions? If none, hints for that course use notes only and level 4 says there is no official answer.
 9. ~~Essay feedback rubric?~~ **Answered:** rubric-based, default rubric in `config/rubrics/western-philosophy.yaml` (§5.3). Still open: can Kimi get her tutor's rubric or marking criteria to replace the default, and is a 4-level scale right?
 10. Analog Circuits: tolerance for numeric answer matching (e.g. ±2%, or by significant figures), and whether component values in diagrams are reliably legible in the PDFs.
-11. Should Amadeus ask about her own answers once per sheet, or per question when she asks for a hint?
+11. ~~Should Amadeus ask about her own answers once per sheet, or per question?~~ **Answered: once per sheet.**
 
 
 ## 10. DeepTutor at a glance (verified 2026-12-01)
