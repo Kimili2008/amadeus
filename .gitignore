@@ -236,3 +236,6 @@ id_ed25519*
 id_rsa
 id_ed25519
 token.env
+
+# Amadeus runtime data (today.json, speech logs, LLM usage audit) lives outside git
+data/
