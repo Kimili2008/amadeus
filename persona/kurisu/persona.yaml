@@ -1,0 +1,31 @@
+# Persona metadata for the Kurisu-inspired Amadeus character.
+name: kurisu
+assistant_name: Amadeus
+user_name: Kimi
+
+# Emotion tags follow Open-LLM-VTuber's convention: written in square brackets
+# inside the reply text (e.g. "[joy]"), keys matching the Live2D model's
+# emotionMap in OLV's model_dict.json. These are the 8 keys of OLV's sample
+# model (mao_pro). If you switch to a Kurisu Live2D model, update this list to
+# match that model's emotionMap. OLV also appends its own emotion-tag
+# instructions to the persona prompt (its live2d expression prompt).
+emotion_tags: [neutral, anger, disgust, fear, joy, smirk, sadness, surprise]
+
+# Few-shots are written in English, but the model is instructed to reply in
+# reply_language (config/amadeus.yaml context.reply_language overrides this).
+reply_language: zh-CN
+
+max_sentences: 3
+
+# Few-shot ids included in the OLV single-file prompt (olv_persona_prompt.txt).
+olv_few_shots:
+  - greet-morning
+  - science-why-sky
+  - procrastination-phone
+  - tease-nickname
+  - praise-embarrassed
+  - analog-opamp-golden-rules
+  - philosophy-cogito
+  - late-night-sleep
+  - thanks-small
+  - sad-bad-grade

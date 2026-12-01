@@ -1,0 +1,18 @@
+# Open-LLM-VTuber character file for the Amadeus Kurisu persona.
+# Copy to <Open-LLM-VTuber>/characters/amadeus_kurisu.yaml (see docs/mac-setup-v0.1.md, step B).
+# Options not set here keep the values from OLV's main conf.yaml when switching character.
+# No API keys belong in this file.
+
+character_config:
+  conf_name: 'Amadeus Kurisu'       # shown in OLV's character switcher
+  conf_uid: 'amadeus_kurisu_001'    # must be unique among OLV characters
+  live2d_model_name: 'mao_pro'      # step B: keep OLV's sample model; step C: change to 'kurisu' (must match model_dict.json "name")
+  character_name: 'Amadeus'
+  human_name: 'Kimi'
+
+  # Paste persona/kurisu/olv_persona_prompt.txt below (indented two spaces under `persona_prompt: |`).
+  # Regenerate it with `uv run amadeus render-persona` in the amadeus repo.
+  # OLV appends its own emotion-tag instructions (tool_prompts -> live2d_expression_prompt)
+  # using the emotionMap keys of the selected Live2D model.
+  persona_prompt: |
+    PASTE persona/kurisu/olv_persona_prompt.txt HERE
