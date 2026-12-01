@@ -64,8 +64,12 @@ core/                 Python package (installed as `amadeus`)
   app.py              wiring + Runtime tick loop
   persona.py          persona loading + OLV prompt rendering
   config.py           config/amadeus.yaml models
-  cli.py              `amadeus simulate | check-config | render-persona`
+  cli.py              `amadeus run | simulate | check-config | render-persona | tts use`
+  mac_sources.py      macOS activity sources: front app / window title, idle time
+  olv_sink.py         OutputSink that speaks through OLV via the Amadeus bridge
+  tts_switch.py       rewrites OLV's tts_config for the local | api | edge backend
   llm/                base protocol, FakeLLM, factory, usage audit, providers/
+integrations/olv/     OLV bridge (amadeus_bridge.py) and launcher (run_server_amadeus.py)
 config/               amadeus.yaml, llm.yaml, today.example.json
   olv/                OLV character file template (amadeus_kurisu.yaml)
 persona/kurisu/       system_prompt.md, few_shots.yaml, persona.yaml, olv_persona_prompt.txt
@@ -86,6 +90,8 @@ uv run pytest -q --cov=core  # full test suite, no network or API keys needed
 uv run amadeus check-config  # validate config, persona and LLM settings
 uv run amadeus simulate --events examples/events-demo.json   # dry run with FakeLLM
 uv run amadeus render-persona                                # regenerate olv_persona_prompt.txt
+uv run amadeus run --console --llm fake                      # live loop without OLV or an API key
+uv run amadeus tts use edge                                  # switch OLV's TTS backend (local | api | edge)
 ```
 
 `python -m core ...` works as well as the `amadeus` script.
@@ -93,7 +99,7 @@ uv run amadeus render-persona                                # regenerate olv_pe
 To use a real model:
 
 1. Install its SDK with `uv sync --extra gemini`, `--extra anthropic` or `--extra openai`. The `openai` extra also covers OpenRouter.
-2. Pin a real model id in `config/llm.yaml`; the shipped ids are placeholders.
+2. The default is OpenRouter with `google/gemini-3.8-flash`; the other providers' model ids are placeholders to pin in `config/llm.yaml`.
 3. Export the key variable named there, for example `GEMINI_API_KEY`.
 4. Run `uv run amadeus simulate --events examples/events-demo.json --llm configured`.
 
@@ -108,6 +114,8 @@ The order follows plan section 10.2:
 1. Get OLV running unchanged first, with a cloud LLM key, Edge TTS and sherpa-onnx ASR.
 2. Switch to the Kurisu persona: copy `config/olv/amadeus_kurisu.yaml` into OLV's `characters/` folder and paste `persona/kurisu/olv_persona_prompt.txt` into its `persona_prompt`. OLV adds its own emotion-tag instructions from the Live2D model's `emotionMap`.
 3. Switch the Live2D model (Cubism 3+, `.model3.json`, with the emotion mapping in `model_dict.json`). Keep `persona/kurisu/persona.yaml` `emotion_tags` in sync with that model's `emotionMap`.
+
+4. Start OLV with the Amadeus bridge and run `uv run amadeus run` so Kurisu speaks proactively (section D), and pick the TTS backend (section E).
 
 Step-by-step instructions: [docs/mac-setup-v0.1.md](docs/mac-setup-v0.1.md).
 

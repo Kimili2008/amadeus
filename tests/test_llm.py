@@ -45,7 +45,7 @@ ENV = {
 
 def test_repo_llm_yaml_matches_deeptutor_shape():
     c = load_llm_config(REPO_ROOT / "config" / "llm.yaml")
-    assert c.active == "gemini"
+    assert c.active == "openrouter"
     assert set(c.providers) == set(PROVIDERS)
     assert {n: p.key_env for n, p in c.providers.items()} == {
         "gemini": "GEMINI_API_KEY",
@@ -53,7 +53,10 @@ def test_repo_llm_yaml_matches_deeptutor_shape():
         "openai": "OPENAI_API_KEY",
         "openrouter": "OPENROUTER_API_KEY",
     }
-    assert all(p.model.startswith("<") for p in c.providers.values())  # placeholders until pinned
+    assert c.providers["openrouter"].model == "google/gemini-3.8-flash"
+    assert c.providers["openrouter"].base_url == "https://openrouter.ai/api/v1"
+    others = [p for n, p in c.providers.items() if n != "openrouter"]
+    assert all(p.model.startswith("<") for p in others)  # placeholders until pinned
 
 
 @pytest.mark.parametrize(
@@ -111,7 +114,14 @@ def test_missing_env_key_clear_error(env):
 
 def test_placeholder_model_rejected():
     with pytest.raises(ConfigError, match="placeholder"):
-        build_llm(load_llm_config(REPO_ROOT / "config" / "llm.yaml"), ENV)
+        build_llm(load_llm_config(REPO_ROOT / "config" / "llm.yaml"), ENV, provider="gemini")
+
+
+def test_repo_default_is_openrouter_compat():
+    client = build_llm(load_llm_config(REPO_ROOT / "config" / "llm.yaml"), ENV)
+    assert isinstance(client, OpenAICompatClient)
+    assert client.provider == "openrouter" and client.model == "google/gemini-3.8-flash"
+    assert client.base_url == "https://openrouter.ai/api/v1"
 
 
 @pytest.mark.parametrize("active", PROVIDERS)

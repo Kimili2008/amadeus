@@ -24,6 +24,7 @@ class RecordKind(StrEnum):
     VALIDATION_FAILED = "validation_failed"
     LLM_ERROR = "llm_error"
     USER_SAID = "user_said"
+    SINK_ERROR = "sink_error"  # approved line that could not be delivered (not counted as spoken)
 
 
 class SpeechRecord(BaseModel):

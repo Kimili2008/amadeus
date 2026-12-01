@@ -19,6 +19,7 @@ class EventKind(StrEnum):
     TIMER = "timer"
     USER_SPEECH = "user_speech"
     SYSTEM = "system"
+    ACTIVITY = "activity"  # what Kimi is doing on the computer (front app, idle)
 
 
 @dataclass(frozen=True)

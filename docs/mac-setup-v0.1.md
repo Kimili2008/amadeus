@@ -215,7 +215,74 @@ Check: ask something that should make her embarrassed or annoyed and see the exp
 
 ---
 
-## D. Report back
+## D. Live loop: Kurisu speaks on her own (`amadeus run`)
+
+The Amadeus core watches what you are doing, decides (gatekeeper rules first, then the LLM) whether a line is worth saying, and sends it to the open OLV browser session, so voice, Live2D expression and chat text all play there.
+
+### D1. One-time setup
+
+```sh
+cd ~/Developer/amadeus
+git pull
+uv sync --extra openai          # the openai SDK also talks to OpenRouter
+uv run amadeus check-config     # expects active=openrouter and OPENROUTER_API_KEY set
+```
+
+The default LLM is OpenRouter (`config/llm.yaml`: `active: openrouter`, model `google/gemini-3.8-flash`). The key is read only from the `OPENROUTER_API_KEY` environment variable (set it in `~/.zshrc`; never in a file in this repo). Kurisu answers in Japanese: `context.reply_language: ja-JP` in `config/amadeus.yaml`.
+
+For window titles, give your terminal app Accessibility permission (System Settings -> Privacy & Security -> Accessibility). Without it only app names are used. The first run may also ask to allow the terminal to control "System Events".
+
+### D2. Every time: three terminal tabs
+
+1. Local voice server (only for the `local` TTS backend, see section E):
+   ```sh
+   ~/Developer/kurisu-tts/start.sh
+   ```
+2. OLV with the Amadeus bridge (instead of `uv run run_server.py`):
+   ```sh
+   cd ~/Developer/Open-LLM-VTuber
+   uv run python ~/Developer/amadeus/integrations/olv/run_server_amadeus.py
+   ```
+   Then open http://localhost:12393 in Chrome and keep the tab open. The bridge adds two local-only endpoints, `GET /amadeus/status` and `POST /amadeus/speak`; it does not modify any OLV file. Plain `uv run run_server.py` still works, but then `amadeus run` cannot reach Kurisu.
+3. The live loop:
+   ```sh
+   cd ~/Developer/amadeus
+   uv run amadeus run
+   ```
+   Useful flags: `--console` prints lines instead of speaking, `--llm fake` skips the API, `--dnd` starts with do-not-disturb on. `uv run amadeus check-config --olv` checks the bridge.
+
+### D3. What triggers her
+
+| Source | Event | Notes |
+|---|---|---|
+| Front app (`lsappinfo`, `osascript`) | the same app and window title stayed in front for `dwell_s` (180 s) | window titles are sent to the LLM; set `include_window_titles: false` to send app names only |
+| Idle time (`ioreg` HIDIdleTime) | you come back after at least `threshold_s` (600 s) away | nothing fires while you are away |
+| Calendar stub | `calendar.stub_file` entries, `lead_times_min` before start | optional |
+
+Every event goes through the debouncer (45 s window, 120 s max) and the gatekeeper (quiet hours 23:30-07:30, daily cap 6, at least 30 min between proactive lines, DND / focus) before any LLM call. If OLV is busy with a conversation, the loop waits up to `olv.busy_wait_s` and otherwise drops the line (`sink_error` in `data/logs/`). Undelivered lines do not count toward the cap.
+
+## E. Choosing the TTS backend
+
+Set `tts.backend` in `config/amadeus.yaml`, then apply it to OLV and restart OLV:
+
+```sh
+cd ~/Developer/amadeus
+uv run amadeus tts use            # uses tts.backend; or: uv run amadeus tts use local|api|edge
+```
+
+The command rewrites only the `tts_config` block of `~/Developer/Open-LLM-VTuber/conf.yaml` (and of `characters/amadeus_kurisu.yaml` if that file has its own `tts_config`), after writing a timestamped backup next to it (`conf.yaml.bak-tts-YYYYMMDD-HHMMSS`). Everything else in the file, including comments, stays unchanged.
+
+| Backend | OLV engine | When to use | Settings (`tts.<backend>`) |
+|---|---|---|---|
+| `local` | `openai_tts` | a voice server on this Mac with an OpenAI-compatible `/v1/audio/speech` (default `http://127.0.0.1:8880/v1`); best quality, about 2 GB RAM | `base_url`, `voice` (a style name your server knows), `model` and `file_extension` (null = keep OLV's current value) |
+| `api` | `openai_tts` | a hosted OpenAI-compatible speech API, for low-spec machines; no local RAM cost, paid per character | `base_url`, `model`, `voice` (voice name or voice ID from your provider account), `file_extension`, `api_key_env` |
+| `edge` | `edge_tts` | free fallback, no local model and no key | `voice` (default `ja-JP-NanamiNeural`) |
+
+For `api`, the key is never written to any file: OLV's conf.yaml gets `api_key: '${TTS_API_KEY}'` (or the variable named in `api_key_env`), which OLV fills in from the environment when it starts. Export the variable in `~/.zshrc`. Providers whose API is not OpenAI-compatible need OLV's own engine for them (for example `fish_api_tts`), configured by hand in OLV.
+
+No voice model, voice weights, reference audio or voice ID ships in this repository. Local voice models and provider voice IDs stay on your machine and in your provider account, for personal use only.
+
+## F. Report back
 
 Send back (to the Amadeus thread, not into the repo): whether A/B/C worked, the Gemini model id you used, memory pressure during 10 minutes of voice chat, and any error text. Week 1-2 also includes, per plan section 10.3: measuring Finder `delete` vs Homebrew `trash` "Put Back" (see `docs/design/trash-file-tool-spec.md`) and building the "Set Focus" Shortcut once by hand.
 

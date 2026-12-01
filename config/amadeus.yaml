@@ -33,7 +33,7 @@ gatekeeper:
   user_speech_counts_toward_cap: false  # replies do not use up the daily cap
 
 context:
-  reply_language: zh-CN          # few-shots are English; the model is told to reply in this language
+  reply_language: ja-JP          # Kimi speaks Chinese, Kurisu answers in Japanese (matches the OLV character and voice)
   log_tail: 20                   # speech-log entries included in the prompt
   few_shot_limit: null           # null = include all few-shots
 
@@ -47,3 +47,41 @@ llm:
   max_tokens: 400
   temperature: null              # null = provider default (some current models reject custom temperature)
   json_mode: true
+
+sources:                         # live event sources for `amadeus run` (macOS)
+  front_app:
+    enabled: true
+    poll_interval_s: 10          # lsappinfo/osascript poll; cheap
+    dwell_s: 180                 # app/title must stay in front this long before it becomes an event
+    include_window_titles: true  # titles are sent to the LLM; needs Accessibility permission for the terminal
+    emit_on_title_change: true   # false = only app switches count
+    ignore_apps: [loginwindow, ScreenSaverEngine]
+  idle:
+    enabled: true
+    poll_interval_s: 15
+    threshold_s: 600             # away this long -> one "returned_after_away" event when Kimi is back
+
+olv:
+  url: http://127.0.0.1:12393    # OLV started with integrations/olv/run_server_amadeus.py
+  timeout_s: 30
+  busy_wait_s: 20                # wait this long for a running OLV turn to finish, else skip the line
+
+run:
+  tick_s: 2                      # main loop period
+
+tts:                             # which voice OLV uses; apply with `uv run amadeus tts use <backend>`
+  backend: local                 # local | api | edge
+  olv_dir: ~/Developer/Open-LLM-VTuber
+  local:                         # OpenAI-compatible server on this Mac (e.g. a Style-Bert-VITS2 wrapper)
+    base_url: http://127.0.0.1:8880/v1
+    model: null                  # null = keep the value already in OLV's conf.yaml
+    voice: Neutral               # a style name your local server understands
+    file_extension: null
+  api:                           # hosted OpenAI-compatible /v1/audio/speech, for low-spec machines
+    base_url: null               # e.g. https://api.openai.com/v1 or another compatible provider
+    model: null
+    voice: null                  # voice name or voice ID from your provider account
+    file_extension: mp3
+    api_key_env: TTS_API_KEY     # key read from this environment variable, never stored here
+  edge:                          # free Microsoft Edge voices, no local model
+    voice: ja-JP-NanamiNeural

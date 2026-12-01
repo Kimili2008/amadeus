@@ -15,7 +15,7 @@ from tests.conftest import LONDON
 
 def test_repo_config_loads_with_expected_defaults():
     cfg = load_config()
-    assert cfg.timezone == "Europe/London" and cfg.context.reply_language == "zh-CN"
+    assert cfg.timezone == "Europe/London" and cfg.context.reply_language == "ja-JP"
     assert cfg.debounce.window_s == 45 and cfg.calendar.poll_interval_s == 60
     assert cfg.gatekeeper.quiet_hours.start == "23:30" and cfg.gatekeeper.quiet_hours.end == "07:30"
     assert cfg.gatekeeper.user_speech_bypasses_rules and not cfg.gatekeeper.user_speech_counts_toward_cap
@@ -67,10 +67,11 @@ def test_speech_log_is_append_only_and_tolerates_corruption(tmp_path):
 
 
 def test_cli_check_config(capsys, monkeypatch):
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     assert main(["check-config"]) == 0
     out = capsys.readouterr().out
-    assert "persona OK (kurisu" in out and "placeholder" in out and "GEMINI_API_KEY is not set" in out
+    assert "persona OK (kurisu" in out and "active=openrouter" in out and "OPENROUTER_API_KEY is not set" in out
+    assert "placeholder" not in out
 
 
 def test_cli_check_config_reports_broken_files(tmp_path, capsys):

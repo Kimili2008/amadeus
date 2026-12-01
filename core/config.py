@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
@@ -92,6 +92,60 @@ class LLMCallConfig(_Strict):
     json_mode: bool = True
 
 
+class FrontAppConfig(_Strict):
+    enabled: bool = True
+    poll_interval_s: float = Field(10.0, gt=0)
+    dwell_s: float = Field(180.0, ge=0)
+    include_window_titles: bool = True
+    emit_on_title_change: bool = True
+    ignore_apps: list[str] = Field(default_factory=lambda: ["loginwindow", "ScreenSaverEngine"])
+
+
+class IdleConfig(_Strict):
+    enabled: bool = True
+    poll_interval_s: float = Field(15.0, gt=0)
+    threshold_s: float = Field(600.0, gt=0)
+
+
+class SourcesConfig(_Strict):
+    front_app: FrontAppConfig = Field(default_factory=FrontAppConfig)
+    idle: IdleConfig = Field(default_factory=IdleConfig)
+
+
+class OLVConfig(_Strict):
+    url: str = "http://127.0.0.1:12393"
+    timeout_s: float = Field(30.0, gt=0)
+    busy_wait_s: float = Field(20.0, ge=0)
+
+
+class OpenAITTSBackend(_Strict):
+    """An OpenAI-compatible /v1/audio/speech endpoint (OLV engine `openai_tts`)."""
+
+    base_url: str | None = None
+    model: str | None = None        # null = keep what OLV's conf.yaml already has
+    voice: str | None = None
+    file_extension: str | None = None
+    api_key_env: str = "TTS_API_KEY"  # api backend only; the key stays in the environment
+
+
+class EdgeTTSBackend(_Strict):
+    voice: str = "ja-JP-NanamiNeural"
+
+
+class TTSConfig(_Strict):
+    backend: Literal["local", "api", "edge"] = "local"
+    olv_dir: str = "~/Developer/Open-LLM-VTuber"
+    local: OpenAITTSBackend = Field(
+        default_factory=lambda: OpenAITTSBackend(base_url="http://127.0.0.1:8880/v1", voice="Neutral")
+    )
+    api: OpenAITTSBackend = Field(default_factory=OpenAITTSBackend)
+    edge: EdgeTTSBackend = Field(default_factory=EdgeTTSBackend)
+
+
+class RunConfig(_Strict):
+    tick_s: float = Field(2.0, gt=0)
+
+
 class PathsConfig(_Strict):
     data_dir: str = "data"
     today_file: str = "data/today.json"
@@ -109,6 +163,10 @@ class AmadeusConfig(_Strict):
     context: ContextConfig = Field(default_factory=ContextConfig)
     validation: ValidationConfig = Field(default_factory=ValidationConfig)
     llm: LLMCallConfig = Field(default_factory=LLMCallConfig)
+    sources: SourcesConfig = Field(default_factory=SourcesConfig)
+    olv: OLVConfig = Field(default_factory=OLVConfig)
+    run: RunConfig = Field(default_factory=RunConfig)
+    tts: TTSConfig = Field(default_factory=TTSConfig)
     base_dir: Path = Field(default=REPO_ROOT, exclude=True)
 
     @field_validator("timezone")

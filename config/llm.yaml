@@ -3,7 +3,7 @@
 # variables named in key_env; never put a key in this file.
 # Model ids below are PLACEHOLDERS: pin each one after checking the provider's
 # current model list. `amadeus check-config` warns while they are placeholders.
-active: gemini            # one-line switch: gemini | anthropic | openai | openrouter
+active: openrouter        # one-line switch: gemini | anthropic | openai | openrouter
 
 providers:
   gemini:
@@ -29,7 +29,7 @@ providers:
     api: openai                     # OpenAI-compatible fallback
     base_url: https://openrouter.ai/api/v1
     key_env: OPENROUTER_API_KEY
-    model: <vendor/model-id>
+    model: google/gemini-3.8-flash  # pinned 2026-12-01 from OpenRouter's model list
     pdf: native_or_parsed           # native if the routed model supports files, else a parser plugin
     pdf_engine: native              # native | cloudflare-ai (free, text only) | mistral-ocr (paid OCR)
 

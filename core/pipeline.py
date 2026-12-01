@@ -1,7 +1,7 @@
 """Pipeline: one event batch end to end.
 
-Gatekeeper -> Context Builder -> LLM -> Validate -> Output sink. Any LLM error or
-validation failure leaves Amadeus silent, is logged, and is never retried.
+Gatekeeper -> Context Builder -> LLM -> Validate -> Output sink. Any LLM error,
+validation failure or delivery failure leaves Amadeus silent, is logged, and is never retried.
 """
 
 from __future__ import annotations
@@ -49,6 +49,7 @@ class Outcome(StrEnum):
     SILENT = "silent"
     VALIDATION_FAILED = "validation_failed"
     LLM_ERROR = "llm_error"
+    SINK_ERROR = "sink_error"
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,12 @@ class Pipeline:
             self._record(batch, RecordKind.SILENT, decision, message=output.message)
             return PipelineResult(Outcome.SILENT, decision, validation=result)
 
-        self.sink.emit(output.message, batch=batch)
+        try:
+            self.sink.emit(output.message, batch=batch)
+        except Exception as exc:  # noqa: BLE001 - an undelivered line is not spoken
+            error = f"{type(exc).__name__}: {exc}"[: self.raw_log_chars]
+            self._record(batch, RecordKind.SINK_ERROR, decision, message=output.message, reason=error)
+            return PipelineResult(Outcome.SINK_ERROR, decision, message=output.message, error=error, validation=result)
         self._record(batch, RecordKind.SPOKE, decision, message=output.message)
         return PipelineResult(Outcome.SPOKE, decision, message=output.message, validation=result)
 
