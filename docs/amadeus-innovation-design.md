@@ -16,15 +16,15 @@ Tags: **[V]** = checked against v3 or an opened source. **[E]** = estimate. No n
    - **F2 Synthetic Lab Mems as minimal pairs**: single-flaw edits of *her own* confirmed transcripts form a labelled test set that audits the thinking diagnoser per flaw type.
    - **F3 Two-sided Forecast Ledger**: three never-pooled streams (self, machine, code). Kurisu forecasts silently on the same propositions and earns the right to break study-mode silence only by beating dumb baselines.
 4. **What changed in pass 2.** "Kimi as worker" became the core of the system rather than an add-on. Four extensions survived prior-art attack and attach to a parent idea (C2 Mutant Viva, C3 Mental-Model CI, A3.1 Earned Interruption, N2 Debt Drill). Eleven were killed or folded (§8).
-5. **Cost.** Human time is capped in code at 60 min a week. Model quota is about 3–5% of the Claude Pro week in v0.5 and about 7–12% Claude plus 5–8% Codex in v1.0 **[E]**.
+5. **Cost.** Human time is capped in code at 60 min a week. Model quota in v0.5 is only the optional one-off 30-question experiment, if run. In v1.0 it is about 7–12% Claude plus 5–8% Codex, with an extra 3–5% Claude for the F6' question pool until Codex takes generation **[E]**.
 6. **Nothing here displaces the v1.0 flagship.** F1 and F2 *are* thinking-diagnosis work; the code-side items slip first under the v3 §10.1 hard rule.
 
 ## Release placement
 
-None of these features ship in **v0.1** (that release is Live2D and chat only; the work there is to review this schema alongside the task-ledger design in v3 §10.1). The placement below follows §8.1 of this document, written in the pass-2 design with Claude Code (Opus). A same-day re-check with Claude Code (Opus, `--effort low`) could not be run: the Claude Pro 5-hour limit had been hit.
+None of these features ship in **v0.1** (that release is Live2D and chat only; the work there is to review this schema alongside the task-ledger design in v3 §10.1). The placement below follows §8.1 of this document, written in the pass-2 design with Claude Code (Opus) and revised after a later re-check with Claude Code (Opus, `--effort low`).
 
-- **F6' Probe-gated delegation** — end of **v0.5**, shadow mode only (show "would have: half budget"). v0.5 workers are `plan_only` (no write tools, no Bash), so the gate cannot enforce. Enforcement, mid-task probes, and Codex question generation wait for **v1.0**, once `execute_in_sandbox` opens.
-- **C2 Mutant Viva** — end of **v0.5**, with F6' shadow mode (no LLM required).
+- **F6' Probe-gated delegation** — start of **v1.0**, shadow mode first (show "would have: half budget"), then enforced once `execute_in_sandbox` opens. It does not start in v0.5, for three reasons: v0.5 workers are `plan_only` (no write tools, no Bash), so a shadow gate would change nothing; it depends on a Dispatcher MVP that already comes last in v0.5 and may slip; and the weekly question pool would cost about 3–5% of the Claude Pro quota **[E]**. Mid-task probes and Codex question generation also wait for **v1.0**. Question-quality data in v0.5 comes from the 30-question scoring experiment in §3, which needs no permission gate.
+- **C2 Mutant Viva** — **v1.0**, with F6' (it is a question format inside F6'; no LLM required). The indexer and resolver runner can still be built in **v0.5** if there is spare capacity.
 - **C3 Mental-Model CI** — **v1.0**, once Codex and writable test tooling are available.
 - **N2 Debt Drill** — mid **v1.0**, opt-in, after F6' is in regular use.
 - **F3 Forecast Ledger, machine stream** — end of **v0.5**, settled from Dispatcher task state and the confirmation dialog; depends on Dispatcher MVP (last in v0.5, may slip).
@@ -52,7 +52,7 @@ If capacity is short, F6', C2 and C3 slip first; F1 and F2 count as thinking-dia
 
 Three corrections found by checking v3 during pass 2 [V]:
 - v3 has no `awaiting_kimi` state; mid-task questions reuse `awaiting_approval` with a reason field (§6.4 state machine).
-- v0.5 opens only `plan_only` (no write tools, no Bash; §6.9, Appendix A), so any gate in v0.5 is shadow-only. Enforcement needs `execute_in_sandbox` (v1.0).
+- v0.5 opens only `plan_only` (no write tools, no Bash; §6.9, Appendix A), so a gate in v0.5 could only run in shadow mode and would change nothing. F6' therefore starts in v1.0: shadow first, then enforcement once `execute_in_sandbox` opens.
 - In study mode the Gatekeeper is in Do Not Disturb and Kurisu does not speak proactively (§7.1). Any in-session speech must earn an exception (A3.1).
 
 ## 3. F6': Probe-gated delegation (workers question Kimi)
@@ -61,7 +61,7 @@ Three corrections found by checking v3 during pass 2 [V]:
 
 **Mechanism.**
 1. **Debt.** The Indexer marks AI-written or mixed Python symbols that have no live, execution-settled, passed Kimi claim. Symbols she wrote herself are not debt until an AI changes them.
-2. **Nightly question pool.** Take the top K debt symbols by `debt × fan_in × churn`, plus 20% uniformly random picks (so the evaluation is not biased by the selector). Claude generates questions in v0.5 (`plan_only`, `--json-schema`); Codex in v1.0 (`codex exec -s read-only --output-schema`), per the §6.5 preference for Codex on repo work. The C2 mutator adds questions with no LLM.
+2. **Nightly question pool.** Take the top K debt symbols by `debt × fan_in × churn`, plus 20% uniformly random picks (so the evaluation is not biased by the selector). Claude generates questions at the start of v1.0 (`--json-schema`), and for the optional v0.5 30-question experiment; Codex takes over in v1.0 once available (`codex exec -s read-only --output-schema`), per the §6.5 preference for Codex on repo work. The C2 mutator adds questions with no LLM.
 3. **Pre-settle.** The resolver runner executes each candidate twice in a throwaway `git worktree`; nondeterministic results are dropped. The answer is known before she is asked, so the reveal is instant and cannot be argued by an LLM.
 4. **Anti-trivia filters.**
    - Format allowlist: predict an output, predict whether a test passes, predict whether a test catches a mutant, predict an edge case. No recall ("which file?").
@@ -76,7 +76,7 @@ Three corrections found by checking v3 during pass 2 [V]:
    | 0.3 ≤ c < 0.6 | execute, 0.5× `max_events` |
    | c < 0.3 | `plan_only`; she applies the patch suggestion herself (typing it is repayment) |
 
-   Thresholds live in `rules.yaml`. v0.5 shows "would have: half budget" only.
+   Thresholds live in `rules.yaml`. At the start of v1.0, shadow mode shows "would have: half budget" only. Enforcement begins once `execute_in_sandbox` opens.
 7. **Mid-task questions (v1.0).** If a worker's plan touches unchecked symbols it did not declare, the Dispatcher holds the task in `awaiting_approval` with `reason='probe'`; her answer returns through `task_reply` (§6.4, Appendix A).
 
 **What she sees and hears.**
@@ -92,18 +92,18 @@ The weekly report (§5.6) shows a lab notebook per module: ✓ checked and curre
 
 | Mac | Box | Claude | Codex |
 |---|---|---|---|
-| Indexer, resolver runner, Gatekeeper, card UI, ledger | Development and tests; optional resolver sweeps on pure-Python modules | v0.5 question generation | v1.0 question generation, C3 assertions |
+| Indexer, resolver runner, Gatekeeper, card UI, ledger | Development and tests; optional resolver sweeps on pure-Python modules | v1.0 question generation until Codex opens; optional v0.5 30-question experiment | v1.0 question generation once Codex opens, C3 assertions |
 
 **Integration with v3.** Dispatcher (§6.3–6.5), `tasks/<id>/events.jsonl` and `structured_output` (§6.4), the §6.9 change list (drives staleness), confirmation dialog (§6.12), Gatekeeper and speech log (§3.1), wake briefing (§7.3), `delegate_task` / `task_reply` (Appendix A). Depends on the §6.9 spike item "`dontAsk` + `--add-dir` reads".
 
-**Risks.** Trivia or guessable questions (filters). Wrong resolver truth (double run, Dispute button). Running model-written tests on the Mac (AST allowlist with no `os`/`subprocess`/`socket`/`shutil` imports, worktree, §6.8 process-group kill). Resentment (caps, free skip, no refusal). Shadow mode in v0.5 has no teeth; accepted.
+**Risks.** Trivia or guessable questions (filters). Wrong resolver truth (double run, Dispute button). Running model-written tests on the Mac (AST allowlist with no `os`/`subprocess`/`socket`/`shutil` imports, worktree, §6.8 process-group kill). Resentment (caps, free skip, no refusal). A shadow gate in v0.5 would have no teeth (workers are `plan_only`); F6' therefore starts in v1.0, shadow first.
 
-**First cheap experiment (end of v0.5, 3 weeks, Amadeus repo).** 30 questions; she rates each 👍/👎.
+**First cheap experiment (end of v0.5, 3 weeks, Amadeus repo, if earlier v0.5 priorities ship on time).** 30 questions; she rates each 👍/👎. This is how v0.5 collects question-quality data: there is no permission gate and no Dispatcher dependency.
 - **Pass:** 👍 ≥ 70%, failure rate 20–60%, median answer ≤ 60 s, skip rate ≤ 30%.
 - **Kill or redesign:** 👍 < 50% or failure rate < 10%.
 
 ### 3.1 Extension C2: Mutant Viva (a question format)
-A deterministic AST mutator (~100 lines: swap a comparison, shift a boundary by one, return a constant, negate a condition) applies one mutant in a worktree and asks "Does `test_min_interval` still catch this?". Zero LLM, zero quota. Prior art uses mutation testing to grade *students' test suites* ([Perretta et al.](https://ccs.neu.edu/~arjunguha/main/papers/perretta-mut-testing-students.html)); here the human is the test suite, on AI-written code in her own repo.
+A deterministic AST mutator (~100 lines: swap a comparison, shift a boundary by one, return a constant, negate a condition) applies one mutant in a worktree and asks "Does `test_min_interval` still catch this?". Zero LLM, zero quota. Prior art uses mutation testing to grade *students' test suites* ([Perretta et al.](https://ccs.neu.edu/~arjunguha/main/papers/perretta-mut-testing-students.html)); here the human is the test suite, on AI-written code in her own repo. C2 ships with F6' in v1.0, because it is a question format inside F6'. The indexer and resolver runner it uses can still be built in v0.5 if there is spare capacity.
 - **Experiment:** 30 mutants. **Pass:** ≥ 90% deterministic, her failure rate 20–60%. **Fail:** < 75% deterministic.
 
 ### 3.2 Extension C3: Mental-Model CI
@@ -293,7 +293,7 @@ flowchart TD
     IX -->|"hash changed"| ST["Kimi claims go stale"]
     IX --> DEBT["debt view"]
     ST --> DEBT
-    DEBT --> GEN["Nightly pool: Claude v0.5 / Codex v1.0 + C2 mutator"]
+    DEBT --> GEN["Nightly pool: Claude then Codex in v1.0 + C2 mutator"]
     GEN --> RR["Resolver runner pre-settles in worktree"]
     RR --> FIL["Filters: format, deterministic, blind-guess, relevance"]
     FIL --> POOL[("Probe pool")]
@@ -310,7 +310,7 @@ flowchart TD
   C3 --> CI["Runs on every commit"]
   CI -->|"fails"| ST
   CL --> COV["Coverage of touched symbols"]
-  COV --> DISP["Dispatcher §6.5: mode + max_events; v0.5 shadow"]
+  COV --> DISP["Dispatcher §6.5: mode + max_events; v1.0 shadow then enforce"]
   DISP --> W["Worker"]
   W -->|"undeclared unchecked symbol"| AW["awaiting_approval reason=probe, then task_reply"]
   AW --> ASK
@@ -343,7 +343,8 @@ In words: the code side and the study side both produce claims; claims are settl
 | When | Items | Depends on |
 |---|---|---|
 | v0.1 | Design only: review this schema alongside the task-ledger design (§10.1) | — |
-| End of v0.5 (Dispatcher MVP is last in v0.5) | Indexer, resolver runner, `time_log`, C2, F6' in shadow mode, F3 machine stream | Dispatcher MVP; §6.9 `--add-dir` read check |
+| End of v0.5 (Dispatcher MVP is last in v0.5) | Indexer and resolver runner if spare capacity, `time_log`, F3 machine stream; optional 30-question scoring experiment (no gate) | Dispatcher MVP (for the F3 machine stream); §6.9 `--add-dir` read check if the experiment runs |
+| Start of v1.0 (week 1) | F6' in shadow mode, C2 Mutant Viva (a question format inside F6') | — (enforcement waits for `execute_in_sandbox`) |
 | v1.0 weeks 1–4 | F2 (before the pilot), F3 self stream, A3.1 in shadow | Think-aloud capture; frozen category table |
 | v1.0 pilot (4–8 weeks) | F1 with transplant | Confirmed forks |
 | v1.0, once Codex and `execute_in_sandbox` open | F6' enforcement, C3, Codex takes question generation | §6.2 conditions |
@@ -358,15 +359,16 @@ There are no official per-week figures for Claude Pro or ChatGPT Plus (v3 §8.3 
 
 | Item | Engine | Jobs/week | Claude Pro % [E] | Codex Plus % [E] |
 |---|---|---|---|---|
-| F6' question pool, v0.5 | Claude | 7 light | 3–5% | 0 |
-| F6' question pool, v1.0 | Codex | 7 light | 0 | 4–6% |
+| F6' 30-question experiment, end of v0.5 (optional, one-off, no gate) | Claude | one-off | not a weekly cost | 0 |
+| F6' question pool, v1.0 start (until Codex opens) | Claude | 7 light | 3–5% | 0 |
+| F6' question pool, v1.0 once Codex opens | Codex | 7 light | 0 | 4–6% |
 | C2 mutator, resolver runs | none | — | 0 | 0 |
 | C3 assertions | Codex | ≤ 3 light | 0 | 1–2% |
 | F2 pairs + blind diagnoser runs | Claude | 1 + ~12 short | 4–8% | 0 |
 | F1 transplant selection + recurrence | Claude | 1–2 | 2–3% | 0 |
 | F3, A3.1, blind-guess filter | Brain API (Gemini) | — | 0 (cents; price unverified) | 0 |
 | N2 drill diagnosis | Claude | 0.5 | ~1% | 0 |
-| **Total** | | | **v0.5: 3–5% · v1.0: 7–12%** | **v0.5: 0 · v1.0: 5–8%** |
+| **Total** | | | **v0.5: 0 weekly · v1.0: 7–12%, plus 3–5% until Codex takes the F6' pool** | **v0.5: 0 · v1.0: 5–8%** |
 
 Hard sub-cap in code: ledger jobs may use at most 15% of the Claude week and 10% of the Codex week, counted by task count (§8.4). Over the cap, nightly generation is skipped and questions come from the remaining pool. If the box and the Mac share one Pro account, box development shares this quota.
 
@@ -395,5 +397,5 @@ Hard sub-cap in code: ledger jobs may use at most 15% of the Claude week and 10%
 1. **Oxford rules on AI use** for assessed and formative work were not checked. Until they are, `excluded = 'assessed'` is on by default and F6' starts on Amadeus and the RL project only.
 2. Whether Claude Code and Codex add a co-author commit trailer by default (affects `author_kind` inference).
 3. macOS sandboxing for the resolver runner beyond the AST allowlist.
-4. The §6.9 spike result on `dontAsk` + `--add-dir` reads; F6' in v0.5 depends on it.
-5. Kimi to decide: is F6' wanted in shadow mode in v0.5, or only from v1.0 when it can enforce?
+4. The §6.9 spike result on `dontAsk` + `--add-dir` reads; F6' in v1.0, and the optional v0.5 30-question experiment, still depend on it.
+5. **Answered.** F6' starts only in v1.0 (shadow first, then enforced once `execute_in_sandbox` exists). To get question-quality data during v0.5, run the 30-question scoring experiment in §3; no permission gate is needed.
