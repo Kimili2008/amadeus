@@ -597,10 +597,26 @@ Per task, `max_minutes` and `max_events`; a daily task-count cap and a retry cap
 
 ### 10.3 The first 8 weeks and the study plan
 
-**Study plan (in parallel with the first 3 weeks of v0.1)**
-- Week 1: 3Blue1Brown neural-network / Transformer series + Karpathy "Let's build GPT."
-- Week 2: API scripts, JSON output, persona, few-shot, function calling.
-- Week 3: Anthropic "Building effective agents" + writing from scratch a harness of about **100 lines with 2 tools**; optionally add a small exercise that "launches a subprocess and streams stdout," as preparation for Dispatcher (use the event stream of `claude -p --output-format stream-json --verbose` or `codex exec --json`).
+**Study plan**
+
+The harness is an engineering problem, not a model-internals problem, so the plan spends less time on how Transformers work and more on what makes a harness hold up in daily use: MCP, streaming, context, errors and permissions. Each week ends with a deliverable that can be checked, so progress is visible and study isn't crowded out by v0.1 work.
+
+*Part 1: in parallel with the first 3 weeks of v0.1*
+
+| Week | Study | Deliverable (done when) |
+|---|---|---|
+| 1 | 3Blue1Brown neural-network / Transformer series (intuition only). Karpathy "Let's build GPT" is **optional** and can be deferred: it takes several days to follow properly and helps little with harness work. Read OLV's agent layer to see how it wires ASR → LLM → TTS, since that is the part the self-built harness replaces. | A one-page note on OLV's agent loop: where context is built, where the model is called, where output goes to TTS |
+| 2 | API scripts, JSON output, persona, few-shot, function calling, and **streaming** (token streaming, and how tool calls appear in a streamed response). Streaming matters because latency is the top v0.1 problem. | A script where the model calls one tool (for example a fake weather lookup) and the final answer is printed as it streams |
+| 3 | Anthropic "Building effective agents"; write from scratch a harness of about **100 lines with 2 tools**. Make one tool "requires confirmation" so the permission check lives in code, not the prompt (§2.3). Write a **minimal MCP server** and connect the harness to it as an MCP client. Optional: launch a subprocess and stream its stdout, as preparation for the Dispatcher (use `claude -p --output-format stream-json --verbose` or `codex exec --json`). | The harness runs both tools, refuses the confirmation tool until you approve, and one of its tools comes from your own MCP server |
+
+*Part 2: harness essentials, weeks 8–10 (before the core is replaced after v0.5)*
+
+| Topic | Study | Deliverable (done when) |
+|---|---|---|
+| Context management | Truncating or summarising long conversations; how memory files are pulled into context | The week-3 harness survives a 50-turn conversation without exceeding the context budget |
+| Errors and retries | Malformed JSON from the model, tool timeouts, retries with backoff, giving up cleanly | Injected failures (bad JSON, a hanging tool) are handled without crashing the loop |
+| Streaming end to end | Streaming tokens into TTS by clause while tool calls are still possible | The harness speaks the first clause before the full reply is finished |
+| Evaluation | A small fixed test set of conversations and tool calls, rerun after each change | A script that replays the test set and reports pass/fail |
 
 **The first 8 weeks**
 
