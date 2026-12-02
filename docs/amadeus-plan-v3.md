@@ -599,6 +599,8 @@ Per task, `max_minutes` and `max_events`; a daily task-count cap and a retry cap
 
 **Study plan**
 
+For a topic-by-topic checklist with videos, reading and a build project for each item, see [harness-topic-list.md](harness-topic-list.md).
+
 The harness is an engineering problem, not a model-internals problem, so the plan spends less time on how Transformers work and more on what makes a harness hold up in daily use: MCP, streaming, context, errors and permissions. Each week ends with a deliverable that can be checked, so progress is visible and study isn't crowded out by v0.1 work.
 
 *Part 1: in parallel with the first 3 weeks of v0.1*
