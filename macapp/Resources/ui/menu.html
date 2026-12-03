@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Amadeus — menu</title>
+<link rel="stylesheet" href="b.css">
+<style>
+  body.menubar { width: 336px; }
+  html:not(.inapp) body.menubar { width: auto; min-height: 100vh; padding: 12px; background: radial-gradient(600px 400px at 50% 20%, #26272b, #111113 80%); }
+  .dd { width: 336px; }
+  .dd .shell { padding: 6px; }
+  .svc .nm { width: 52px; }
+  .svc .pt { width: 52px; font-size: 12px; }
+  .svc .stt { width: 112px; }
+  .svc .up { font: 12px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+  li.sel .svc .up, li.sel .up { color: var(--lcd-bg); }
+  .ctl .nm { width: 88px; }
+  .dimwrap { position: relative; display: flex; align-items: center; }
+  .dimwrap input[type=range] { position: absolute; left: -4px; top: -6px; width: 68px; height: 24px; opacity: 0; cursor: ew-resize; margin: 0; }
+  .lvl { font-size: 11px; margin-left: 6px; min-width: 18px; }
+  .errline { white-space: pre-line; }
+  .list li .r .rbtn:hover { border-color: var(--lcd); }
+  .hint { padding: 0 10px 4px 32px; font: 11px/15px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+</style>
+<script src="bridge.js"></script>
+</head>
+<body class="menubar" data-page="menu">
+<div class="dd" id="dd">
+  <div class="shell"><div class="bezel"><div class="lcd">
+    <div class="lcd-status" id="status"></div>
+    <div class="titlebar inv" id="title"></div>
+    <ul class="list" id="list"></ul>
+    <div class="softkeys"><span id="skMenu">MENU</span><span><span class="mid" id="skMid">OK</span></span><span id="skBack">BACK</span></div>
+  </div></div></div>
+</div>
+<script>
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const RESTART_SVG = '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 1.5v3.5H5"/><path d="M2 5a4.5 4.5 0 1 1 .8 3.8"/></svg>';
+  const OK_SVG = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 11 6 1.5 11 11Z"/><path d="M3.8 8h4.4"/></svg>';
+  const FAULT_SVG = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 1 11 10.5H1Z"/><path d="M6 4.5v3"/></svg>';
+
+  let sel = -1;          // index into actionable rows
+  let rows = [];         // [{key, act, el}]
+
+  function act(a) {
+    if (!a) return;
+    const [cmd, arg] = a.split(":");
+    if (cmd === "restart") AM.send("restart", { unit: arg });
+    else if (cmd === "log") AM.send("log", { unit: arg });
+    else AM.send(cmd);
+    if (["settings", "showLogs", "quit", "inspectorHint"].includes(cmd)) AM.send("closeMenu");
+  }
+
+  function render(s) {
+    const svcs = s.services || [];
+    const up = AM.unitsUp(s), fault = AM.anyError(s);
+    $("#status").innerHTML = AM.statusRow(s, "AM-06");
+    $("#title").innerHTML = (fault ? FAULT_SVG + "SERVICE FAULT" : OK_SVG + "AMADEUS") + `<span class="r">${up}/${svcs.length}</span>`;
+    const H = s.hotkeys || {};
+    let h = '<li class="cap">SERVICES \u76e3\u8996</li>';
+    svcs.forEach((u, i) => {
+      const w = AM.stateWord(u);
+      const upTxt = u.state === "error" ? (u.detail || "") : (u.state === "running" || u.state === "attached") ? AM.uptime(u.uptime) : (u.detail || "");
+      h += `<li class="svc act" data-key="${i + 1}" data-act="restart:${u.id}" title="${AM.esc(u.owned ? "owned by Amadeus" : (u.state === "attached" ? "attached (started outside the app)" : ""))}">` +
+        `<span class="n">${i + 1}</span><span class="nm">${AM.esc(u.name)}</span><span class="pt d">:${u.port}</span>` +
+        `<span class="stt ${w.cls}"><i></i>${w.word} <span class="up">${AM.esc(upTxt)}</span></span>` +
+        `<span class="r"><span class="rbtn${u.state === "error" ? " err" : ""}" data-btn="restart:${u.id}" title="Restart">${RESTART_SVG}</span></span></li>`;
+      if (u.state === "error" && u.errText) h += `<li style="height:auto; padding:0;"><div class="errline" style="margin-top:4px;">${AM.esc(u.errText)}</div></li>`;
+      else if (u.state === "attached" && u.note) h += `<li style="height:auto; padding:0;"><div class="hint">${AM.esc(u.note)}</div></li>`;
+    });
+    h += '<li class="cap">CONTROL \u64cd\u4f5c</li>';
+    const mic = s.mic || {};
+    const micBox = !mic.known ? '<span class="box off">— ? —</span>' : mic.live ? '<span class="box on">LIVE</span>' : '<span class="box off">MUTED</span>';
+    h += `<li class="ctl act" data-key="4" data-act="mic"><span class="n">4</span><span class="nm">MIC</span>${micBox}<span class="r"><span class="k">${AM.esc(AM.keyShort(H.mute))}</span></span></li>`;
+    const lv = s.dim ? s.dim.level : 40, on = s.dim && s.dim.on;
+    const lit = on ? Math.round(lv / 10) : 0;
+    const segs = Array.from({ length: 10 }, (_, i) => `<i class="${i < lit ? "" : "o"}"></i>`).join("");
+    h += `<li class="ctl act" data-key="5" data-act="dim"><span class="n">5</span><span class="nm">DIM</span>` +
+      `<span class="dimwrap"><span class="segbar">${segs}</span><input id="dimRange" type="range" min="0" max="85" step="5" value="${on ? lv : 0}" title="Dim level 0–85%"></span>` +
+      `<span class="seg lvl">${on ? lv : (lv + "").replace(/\d/g, "-")}</span><span class="r"><span class="k">${AM.esc(AM.keyShort(H.dim))}</span></span></li>`;
+    h += `<li class="ctl act" data-key="6" data-act="clickThrough"><span class="n">6</span><span class="nm">THRU</span><span class="box ${s.clickThrough ? "on" : "off"}">${s.clickThrough ? "ON" : "OFF"}</span><span class="r"><span class="k">${AM.esc(AM.keyShort(H.clickThrough))}</span></span></li>`;
+    h += `<li class="ctl act" data-key="7" data-act="onTop"><span class="n">7</span><span class="nm">ON TOP</span><span class="box ${s.onTop ? "on" : "off"}">${s.onTop ? "ON" : "OFF"}</span></li>`;
+    h += `<li class="ctl act" data-key="8" data-act="showHide"><span class="n">8</span><span class="nm">${s.visible ? "HIDE" : "SHOW"}</span><span class="r"><span class="k">${AM.esc(AM.keyShort(H.showHide))}</span></span></li>`;
+    h += `<li class="ctl act" data-key="9" data-act="talk"><span class="n">9</span><span class="nm">TALK</span><span class="d" style="font-size:12px">toggle</span><span class="r"><span class="k">${AM.esc(AM.keyShort(H.talk))}</span></span></li>`;
+    h += '<li class="cap"></li>';
+    if (s.devMode) {
+      h += `<li class="act" data-key="r" data-act="reload"><span class="n">R</span>RELOAD COMPANION<span class="r"><span class="k">dev</span></span></li>`;
+      h += `<li class="act" data-key="i" data-act="inspectorHint"><span class="n">I</span>WEB INSPECTOR…<span class="r"><span class="k">dev</span></span></li>`;
+    }
+    h += `<li class="act" data-key="*" data-act="settings"><span class="n">*</span>SETTINGS…<span class="r"><span class="k">⌘,</span></span></li>`;
+    h += `<li class="act" data-key="0" data-act="showLogs"><span class="n">0</span>SHOW LOGS<span class="r"><span class="k">⌥⌘L</span></span></li>`;
+    h += `<li class="act" data-key="#" data-act="quit"><span class="n">#</span>QUIT AMADEUS<span class="r"><span class="k">⌘Q</span></span></li>`;
+    $("#list").innerHTML = h;
+
+    rows = [...document.querySelectorAll("#list li.act")].map((el) => ({ el, key: el.dataset.key, act: el.dataset.act }));
+    if (sel < 0) { sel = rows.findIndex((r) => r.act === "settings"); }
+    if (fault && sel === rows.findIndex((r) => r.act === "settings")) {
+      const e = rows.findIndex((r) => r.el.querySelector(".stt.err")); if (e >= 0) sel = e;
+    }
+    paintSel();
+    const range = $("#dimRange");
+    if (range) {
+      range.addEventListener("input", () => AM.send("dim", { level: parseInt(range.value, 10) }));
+      range.addEventListener("click", (e) => e.stopPropagation());
+    }
+    if (AM.inApp) AM.send("resize", { h: Math.ceil($("#dd").getBoundingClientRect().height) });
+  }
+
+  function paintSel() {
+    rows.forEach((r, i) => r.el.classList.toggle("sel", i === sel));
+    const r = rows[sel];
+    $("#skMid").textContent = r && r.act.startsWith("restart") ? "RESTART" : "OK";
+  }
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-btn]");
+    if (b) { act(b.dataset.btn); return; }
+    const li = e.target.closest("li.act");
+    if (li) {
+      sel = rows.findIndex((r) => r.el === li); paintSel();
+      // services rows: clicking the row body does nothing destructive; use the ↻ button or OK
+      if (!li.dataset.act.startsWith("restart")) act(li.dataset.act);
+    }
+  });
+  $("#skMenu").addEventListener("click", () => act("settings"));
+  $("#skMid").parentElement.addEventListener("click", () => rows[sel] && act(rows[sel].act));
+  $("#skBack").addEventListener("click", () => AM.send("closeMenu"));
+
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey) return;
+    if (e.key === "ArrowDown") { sel = (sel + 1) % rows.length; paintSel(); e.preventDefault(); return; }
+    if (e.key === "ArrowUp") { sel = (sel - 1 + rows.length) % rows.length; paintSel(); e.preventDefault(); return; }
+    if (e.key === "Enter" || e.key === " ") { if (rows[sel]) act(rows[sel].act); e.preventDefault(); return; }
+    if (e.key === "Escape" || e.key === "Backspace") { AM.send("closeMenu"); e.preventDefault(); return; }
+    const r = rows[sel];
+    if (r && r.act === "dim" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const s = AM.state; const cur = s.dim.on ? s.dim.level : 0;
+      AM.send("dim", { level: Math.max(0, Math.min(85, cur + (e.key === "ArrowRight" ? 5 : -5))) });
+      e.preventDefault(); return;
+    }
+    const k = e.key.toLowerCase();
+    const hit = rows.findIndex((x) => x.key === k);
+    // digits act directly, except service rows: the digit only selects them (OK restarts)
+    if (hit >= 0) { sel = hit; paintSel(); if (!rows[hit].act.startsWith("restart")) act(rows[hit].act); e.preventDefault(); }
+  });
+
+  AM.onState(render);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Amadeus — settings</title>
+<link rel="stylesheet" href="b.css">
+<style>
+  body.settings { width: 1100px; height: 800px; }
+  html.inapp body.settings { width: 900px; height: 640px; }
+  .shell.win { width: 900px; height: 640px; }
+  .cols { display: flex; }
+  .menu { width: 236px; border-right: 1px solid var(--lcd-faint); flex-shrink: 0; }
+  .menu li { height: 36px; line-height: 36px; font-size: 16px; cursor: pointer; }
+  .menu li .n { font-size: 14px; line-height: 36px; }
+  .menu.blur li.sel { background: rgba(255,180,60,.18); color: var(--lcd); text-shadow: var(--glowtxt); }
+  .menu.blur li.sel .n, .menu.blur li.sel .k { color: var(--lcd-dim); }
+  .pane { flex: 1; padding: 12px 20px 0; overflow-y: auto; overflow-x: hidden; }
+  .pane::-webkit-scrollbar { width: 0; height: 0; }
+  .pane h2 { font: 18px/28px var(--dot); font-weight: 400; letter-spacing: .08em; }
+  .pane .lead { font: 13px/20px var(--dot); color: var(--lcd-dim); text-shadow: none; margin-bottom: 8px; }
+  .hk { display: flex; align-items: center; min-height: 56px; border-bottom: 1px dashed var(--lcd-faint); }
+  .hk.last { border-bottom: 0; }
+  .hk .lbl { width: 196px; font: 15px/20px var(--dot); flex-shrink: 0; }
+  .hk .lbl small { display: block; font-size: 12px; line-height: 16px; color: var(--lcd-dim); text-shadow: none; }
+  .hk .keysrow { display: flex; align-items: center; }
+  .hk .clr { margin-left: auto; font: 12px var(--dot); color: var(--lcd-dim); text-shadow: none; letter-spacing: .1em; cursor: pointer; padding-left: 12px; white-space: nowrap; }
+  .hk .clr:hover { color: var(--lcd); }
+  .hk.rec, .hk.cur { background: rgba(255,180,60,.06); box-shadow: inset 2px 0 0 var(--lcd); padding-left: 10px; margin-left: -10px; }
+  .hk .grp { display: inline-flex; align-items: center; cursor: pointer; }
+  .hk .grp.on .ck { outline: 1px dashed var(--lcd); outline-offset: 2px; }
+  .recbox { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px dashed var(--lcd); font: 14px/34px var(--dot); }
+  .recbox i { width: 8px; height: 8px; border-radius: 50%; background: var(--err); box-shadow: 0 0 6px var(--err); animation: blink 1s steps(2) infinite; }
+  .warn { margin-top: 8px; font: 12px/18px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+  .val { display: flex; align-items: center; gap: 10px; }
+  .val .big { font: 22px/1 var(--seg); min-width: 64px; text-align: right; }
+  .val .unit { font: 12px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+  .stepper { width: 24px; height: 22px; border: 1px solid var(--lcd-dim); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font: 14px/1 var(--dot); }
+  .stepper:hover { border-color: var(--lcd); }
+  input[type=range].lcdr { -webkit-appearance: none; appearance: none; width: 240px; height: 14px; background: transparent; margin-top: 8px; }
+  input[type=range].lcdr::-webkit-slider-runnable-track { height: 6px; background: repeating-linear-gradient(90deg, var(--lcd-faint) 0 5px, transparent 5px 7px); }
+  input[type=range].lcdr::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 16px; margin-top: -5px; background: var(--lcd); box-shadow: 0 0 6px rgba(255,180,60,.6); border: 0; }
+  .note { font: 12px/18px var(--dot); color: var(--lcd-dim); text-shadow: none; padding: 8px 0; }
+  .note b { font-weight: 400; color: var(--lcd); text-shadow: var(--glowtxt); }
+  /* services table */
+  table.svc { width: 100%; border-collapse: collapse; font: 13px/28px var(--dot); }
+  table.svc th { font: 11px/22px var(--dot); letter-spacing: .16em; color: var(--lcd-dim); text-shadow: none; text-align: left; font-weight: 400; border-bottom: 1px solid var(--lcd-faint); }
+  table.svc td { border-bottom: 1px dashed var(--lcd-faint); height: 40px; white-space: nowrap; }
+  table.svc td.num { font: 12px var(--seg); }
+  table.svc tr.cur td { background: rgba(255,180,60,.06); }
+  table.svc tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--lcd); padding-left: 6px; }
+  table.svc .acts { display: flex; gap: 6px; }
+  table.svc tr.errrow td { height: auto; border-bottom: 1px dashed var(--lcd-faint); }
+  table.svc tr.errrow .errline { margin: 4px 0 6px 0; white-space: pre-line; }
+  /* calendar */
+  .cals { list-style: none; }
+  .cals li { display: flex; align-items: center; gap: 10px; height: 30px; border-bottom: 1px dashed var(--lcd-faint); cursor: pointer; font: 14px/30px var(--dot); }
+  .cals li.cur { background: rgba(255,180,60,.06); box-shadow: inset 2px 0 0 var(--lcd); padding-left: 8px; }
+  .chk { width: 14px; height: 14px; border: 1px solid var(--lcd); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .chk.on::after { content: ""; width: 8px; height: 8px; background: var(--lcd); box-shadow: 0 0 4px rgba(255,180,60,.6); }
+  .swatch { width: 6px; height: 14px; flex-shrink: 0; }
+  .ev { display: flex; gap: 14px; height: 28px; align-items: center; font: 14px/28px var(--dot); }
+  .ev .tm { font: 13px var(--seg); width: 108px; flex-shrink: 0; }
+  .ev .cl { margin-left: auto; font-size: 12px; color: var(--lcd-dim); text-shadow: none; }
+  .sub { margin: 14px 0 4px; font: 11px/22px var(--dot); letter-spacing: .24em; color: var(--lcd-dim); text-shadow: none; border-top: 1px dashed var(--lcd-faint); }
+  /* about */
+  .about { display: flex; gap: 24px; align-items: flex-start; margin-top: 8px; }
+  .about img { width: 180px; filter: drop-shadow(0 0 8px rgba(255,120,0,.35)); }
+  .kv { font: 13px/24px var(--dot); }
+  .kv span { display: inline-block; width: 120px; color: var(--lcd-dim); text-shadow: none; }
+</style>
+<script src="bridge.js"></script>
+</head>
+<body class="settings" data-page="settings">
+<div class="backdrop">
+  <div class="shell win">
+    <div class="topstrip" id="topstrip">
+      <span class="wbtn" id="wClose" title="Close"><svg width="6" height="6" viewBox="0 0 6 6" stroke="currentColor" stroke-width="1.2"><path d="M.5.5l5 5M5.5.5l-5 5"/></svg></span>
+      <span class="wbtn" id="wMin" title="Minimise"><svg width="6" height="6" viewBox="0 0 6 6" stroke="currentColor" stroke-width="1.2"><path d="M.5 3h5"/></svg></span>
+      <span class="grill"></span>
+      <span class="engr">AM-06 · SETTINGS</span>
+    </div>
+    <div class="bezel"><div class="lcd" style="height:534px;">
+      <div class="lcd-status" id="status"></div>
+      <div class="titlebar inv">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4.5" y="4.5" width="7" height="7"/><path d="M8 1v3M8 12v3M1 8h3M12 8h3"/></svg>
+        &#x8a2d;&#x5b9a; SETTINGS<span class="r" id="secnum">1-6</span></div>
+      <div class="cols" style="height:460px;">
+        <ul class="list menu" id="menu"></ul>
+        <div class="pane" id="pane"></div>
+      </div>
+      <div class="softkeys"><span id="skMenu">MENU</span><span><span class="mid" id="skMid">OK</span></span><span id="skBack">BACK</span></div>
+    </div></div>
+    <div class="keys">
+      <span class="pk" id="pkMenu">MENU</span><span class="sp"></span><span class="pk ok" id="pkOk">OK</span><span class="sp"></span><span class="pk" id="pkBack">BACK</span>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const E = AM.esc;
+  const SECTIONS = [
+    { n: 1, name: "SERVICES", jp: "\u30b5\u30fc\u30d3\u30b9" },
+    { n: 2, name: "CALENDAR", jp: "\u30ab\u30ec\u30f3\u30c0\u30fc" },
+    { n: 3, name: "BEHAVIOUR", jp: "\u52d5\u4f5c" },
+    { n: 4, name: "HOTKEYS", jp: "\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8" },
+    { n: 5, name: "DEVELOPER", jp: "\u958b\u767a" },
+    { n: 6, name: "ABOUT", jp: "\u60c5\u5831" },
+  ];
+  const IDLE_STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600];
+  const HOTKEY_ROWS = [
+    { id: "showHide", lbl: "SHOW / HIDE", sub: "bring her back or tuck away" },
+    { id: "mute", lbl: "MUTE MIC", sub: "toggle" },
+    { id: "dim", lbl: "DIM SCREEN", sub: "toggle, last level" },
+    { id: "talk", lbl: "PUSH TO TALK", sub: "v1: toggles the mic" },
+    { id: "clickThrough", lbl: "CLICK-THROUGH", sub: "toggle" },
+    { id: "size", lbl: "SIZE", sub: "grow · shrink · reset", parts: ["sizeUp", "sizeDown", "sizeReset"] },
+  ];
+  const RESTART_SVG = '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 1.5v3.5H5"/><path d="M2 5a4.5 4.5 0 1 1 .8 3.8"/></svg>';
+
+  let section = Math.min(6, Math.max(1, parseInt(AM.param("section") || "1", 10) || 1));
+  let focus = AM.param("focus") === "pane" ? "pane" : "menu";
+  let row = 0;            // selected row in the pane
+  let sizePart = 0;       // which of the 3 SIZE bindings is targeted
+
+  function fmtIdle(s) { return s >= 60 ? (s % 60 === 0 ? (s / 60) + "m" : Math.floor(s / 60) + "m" + (s % 60) + "s") : s + "s"; }
+
+  /* ---------------- left menu ---------------- */
+  function renderMenu(s) {
+    const up = AM.unitsUp(s), n = (s.services || []).length;
+    const cals = ((s.calendar || {}).calendars || []).filter((c) => c.on).length;
+    const right = {
+      1: `<span class="k">${up}/${n}</span>`,
+      2: `<span class="k">${s.calendar && s.calendar.status === "granted" ? cals + " cal" : "—"}</span>`,
+      3: `<span class="k">${(s.idleSeconds || 60) <= 90 ? (s.idleSeconds || 60) + "s" : fmtIdle(s.idleSeconds)}</span>`,
+      4: "",
+      5: `<span class="k">${s.devMode ? "on" : "off"}</span>`,
+      6: "",
+    };
+    let h = SECTIONS.map((x) => `<li data-sec="${x.n}" class="${x.n === section ? "sel" : ""}"><span class="n">${x.n}</span>${x.name}<span class="r">${x.n === section ? "▶" : right[x.n]}</span></li>`).join("");
+    h += `<li class="cap" style="margin-top:12px;"></li>`;
+    h += `<li style="height:auto; line-height:18px; font-size:12px; padding:4px 10px;" class="d">${E(s.logDir || "~/Library/Logs/Amadeus")}<br>v${E(s.version)} · build ${E(s.build)}</li>`;
+    $("#menu").innerHTML = h;
+    $("#menu").classList.toggle("blur", focus === "pane");
+    $("#secnum").textContent = section + "-6";
+    $("#status").innerHTML = AM.statusRow(s, (AM.anyError(s) ? "FAULT" : "LINK OK") + " · " + up + "/" + n);
+  }
+
+  /* ---------------- sections ---------------- */
+  // Each renderer returns html; actionable rows carry class "row" + data-act (primary action for OK).
+  function head(i, lead) {
+    const x = SECTIONS[i - 1];
+    return `<h2>${i} · ${x.name}<span class="d" style="font-size:13px; margin-left:12px;">${x.jp}</span></h2>` + (lead ? `<p class="lead">${lead}</p>` : "");
+  }
+
+  function secServices(s) {
+    let h = head(1, "Attach-first: units already listening are left alone (not killed on quit). Units the app starts are restarted up to 3× in 10 min.");
+    h += `<table class="svc"><tr><th>UNIT</th><th>PORT</th><th>STATE</th><th>PID</th><th>UPTIME</th><th>RST</th><th></th><th>SUPERVISE</th></tr>`;
+    (s.services || []).forEach((u) => {
+      const w = AM.stateWord(u);
+      const owner = u.owned ? "OWNED" : (u.state === "attached" ? "ATTACHED" : "");
+      h += `<tr class="row" data-act="restart:${u.id}">` +
+        `<td>${E(u.name)}</td><td class="d">:${u.port}</td>` +
+        `<td><span class="stt ${w.cls}"><i></i>${w.word} <span class="d" style="font-size:11px">${E(owner)}</span></span></td>` +
+        `<td class="num">${u.pid ? u.pid : "<span class='f'>-----</span>"}</td>` +
+        `<td>${u.uptime != null && (u.state === "running" || u.state === "attached") ? AM.uptime(u.uptime) : "<span class='f'>—</span>"}</td>` +
+        `<td class="num">${u.restarts || 0}</td>` +
+        `<td><span class="acts"><span class="box" data-btn="restart:${u.id}">RESTART</span><span class="box off" data-btn="log:${u.id}">LOG</span></span></td>` +
+        `<td><span class="box ${u.supervise ? "on" : "off"}" data-btn="supervise:${u.id}">${u.supervise ? "ON" : "OFF"}</span></td></tr>`;
+      if (u.errText || (u.state !== "running" && u.state !== "attached" && u.detail)) {
+        h += `<tr class="errrow"><td colspan="8"><div class="errline" style="${u.state === "error" ? "" : "border-color:var(--lcd-dim); color:var(--lcd-dim)"}">${E(u.errText || u.detail)}</div></td></tr>`;
+      }
+      if (u.note) h += `<tr class="errrow"><td colspan="8"><div class="note" style="padding:2px 0 6px">${E(u.note)}</div></td></tr>`;
+    });
+    h += `</table>`;
+    const L = s.launcher || {};
+    h += `<p class="note">LAUNCHER <b>${E(L.script || "start-all.sh")}</b> · ${L.running ? "running, pid " + L.pid + " (process group, SIGTERM on quit)" : "not running"}<br>` +
+      `HANDS is started with <b>open -a Hammerspoon</b> and is never killed by the app. Logs: ${E(s.logDir)}/start-all.log</p>`;
+    return h;
+  }
+
+  function secCalendar(s) {
+    const c = s.calendar || {};
+    let h = head(2, "Read-only. Today's events from the calendars you tick below.");
+    const st = c.status;
+    const map = { granted: ["", "FULL ACCESS"], denied: ["err", "DENIED"], restricted: ["err", "RESTRICTED"], writeOnly: ["need", "WRITE-ONLY"], notDetermined: ["stop", "NOT ASKED"] };
+    const [cls, word] = map[st] || ["stop", String(st || "UNKNOWN").toUpperCase()];
+    const btn = st === "notDetermined" || st === "writeOnly" ? `<span class="box on" data-btn="calRequest">REQUEST</span>` :
+      st === "granted" ? `<span class="box off" data-btn="calRefresh">REFRESH</span>` : `<span class="box on" data-btn="calOpenSettings">OPEN SETTINGS</span>`;
+    h += `<div class="hk row" data-act="${st === "granted" ? "calRefresh" : (st === "notDetermined" || st === "writeOnly" ? "calRequest" : "calOpenSettings")}"><span class="lbl">ACCESS<small>EventKit, read-only</small></span><span class="stt ${cls}"><i></i>${word}</span><span class="clr">${btn}</span></div>`;
+    if (st === "granted") {
+      h += `<div class="sub">CALENDARS \u4e00\u89a7</div><ul class="cals">`;
+      (c.calendars || []).forEach((k) => {
+        h += `<li class="row" data-act="calToggle:${E(k.id)}"><span class="chk ${k.on ? "on" : ""}"></span><span class="swatch" style="background:${E(k.color || "#ffb43c")}"></span>${E(k.title)}<span class="r d" style="margin-left:auto;font-size:12px">${E(k.source || "")}</span></li>`;
+      });
+      if (!(c.calendars || []).length) h += `<li class="d">no calendars</li>`;
+      h += `</ul><div class="sub">TODAY \u4eca\u65e5</div>`;
+      const evs = c.today || [];
+      if (!evs.length) h += `<div class="note">Nothing today in the ticked calendars.</div>`;
+      evs.forEach((e) => {
+        h += `<div class="ev"><span class="tm">${e.allDay ? "<span style='font-family:var(--dot)'>ALL DAY</span>" : E(e.time) + "-" + E(e.end)}</span><span>${E(e.title)}</span><span class="cl">${E(e.cal)}</span></div>`;
+      });
+      h += `<p class="note">The selection is stored in the app (UserDefaults). The Amadeus core reads calendars on its own; see REPORT.md.</p>`;
+    } else {
+      h += `<p class="note">Press <b>REQUEST</b> (or OK) and macOS will ask once. If it was denied, enable Amadeus in System Settings ▸ Privacy &amp; Security ▸ Calendars.</p>`;
+    }
+    return h;
+  }
+
+  function secBehaviour(s) {
+    let h = head(3, "How she behaves on the desktop.");
+    const v = s.idleSeconds || 60;
+    h += `<div class="hk row" data-act="idleUp" style="height:auto; padding:8px 0;"><span class="lbl">IDLE INTERVAL<small>silence before she speaks up</small></span>` +
+      `<span style="display:flex; flex-direction:column;"><span class="val"><span class="stepper" data-btn="idleDown">−</span><span class="big">${v < 60 ? v : (v % 60 === 0 ? v / 60 : Math.floor(v / 60) + ":" + AM.pad2(v % 60))}</span><span class="unit">${v >= 60 ? "MIN" : "SEC"}</span><span class="stepper" data-btn="idleUp">+</span></span>` +
+      `<input class="lcdr" id="idleRange" type="range" min="0" max="${IDLE_STEPS.length - 1}" step="1" value="${Math.max(0, IDLE_STEPS.indexOf(IDLE_STEPS.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a)))}"></span>` +
+      `<span class="clr d">5 s … 10 min</span></div>`;
+    const tog = (act, lbl, sub, on, extra) => `<div class="hk row" data-act="${act}"><span class="lbl">${lbl}<small>${sub}</small></span><span class="box ${on ? "on" : "off"}" data-btn="${act}">${on ? "ON" : "OFF"}</span><span class="clr">${extra || ""}</span></div>`;
+    h += tog("proactive", "PROACTIVE TALK", "OLV ‘speak when idle’", s.proactive, "OLV setting");
+    h += tog("onTop", "ALWAYS ON TOP", "float above other windows", s.onTop);
+    h += tog("startClickThrough", "START CLICK-THROUGH", "clicks pass through at launch", s.startClickThrough);
+    const L = s.launchAtLogin || {};
+    h += tog("launchAtLogin", "LAUNCH AT LOGIN", "SMAppService.mainApp", L.on, E(L.status || ""));
+    h += `<p class="note">The interval is OLV's own frontend setting (localStorage <b>proactiveSpeakSettings.idleSecondsToSpeak</b>, OLV default 5 s). ` +
+      `The app writes it before OLV's page starts, so a change applies at the next companion reload (Developer ▸ RELOAD).</p>`;
+    return h;
+  }
+
+  function secHotkeys(s) {
+    let h = head(4, "Global, work in any app. Select a row, press OK, then press the new keys.");
+    const H = s.hotkeys || {};
+    HOTKEY_ROWS.forEach((r, i) => {
+      const last = i === HOTKEY_ROWS.length - 1 ? " last" : "";
+      const recId = s.recording;
+      if (r.parts) {
+        const recPart = r.parts.indexOf(recId);
+        if (recPart >= 0) {
+          h += `<div class="hk rec row${last}" data-act="rec:${r.parts[recPart]}"><span class="lbl">${r.lbl}<small>${["grow", "shrink", "reset"][recPart]}</small></span><span class="recbox"><i></i>PRESS NEW KEYS…</span><span class="clr" data-btn="hotkeyCancel">ESC CANCELS</span></div>`;
+          return;
+        }
+        const glyph = ["+", "−", "0"];
+        const grp = r.parts.map((p, j) => {
+          const b = H[p] || {};
+          const mods = (b.keys || []).slice(0, -1).map((k) => k.glyph).join("");
+          const key = (b.keys || []).slice(-1)[0];
+          const chip = key ? `<span class="ck">${E(mods)}<small>${E(key.glyph === "=" ? "+" : key.glyph === "-" ? "−" : key.glyph)}</small></span>` : `<span class="ck"><span class="d">·</span><small>${glyph[j]}</small></span>`;
+          return `<span class="grp${j === sizePart && focus === "pane" && row === i ? " on" : ""}" data-btn="rec:${p}" title="${["grow", "shrink", "reset"][j]}">${chip}</span>`;
+        }).join('<span class="plus">/</span>');
+        h += `<div class="hk row${last}" data-act="rec:${r.parts[sizePart]}"><span class="lbl">${r.lbl}<small>${r.sub}</small></span><span class="keysrow">${grp}</span><span class="clr" data-btn="clearSize">CLEAR</span></div>`;
+        return;
+      }
+      if (recId === r.id) {
+        h += `<div class="hk rec row${last}" data-act="rec:${r.id}"><span class="lbl">${r.lbl}<small>${r.sub}</small></span><span class="recbox"><i></i>PRESS NEW KEYS…</span><span class="clr" data-btn="hotkeyCancel">ESC CANCELS</span></div>`;
+      } else {
+        h += `<div class="hk row${last}" data-act="rec:${r.id}"><span class="lbl">${r.lbl}<small>${r.sub}</small></span><span class="keysrow" data-btn="rec:${r.id}" style="cursor:pointer">${AM.keyChips(H[r.id])}</span><span class="clr" data-btn="clear:${r.id}">CLEAR</span></div>`;
+      }
+    });
+    if (s.hotkeyError) h += `<p class="warn" style="color:var(--err)">${E(s.hotkeyError)}</p>`;
+    h += `<p class="warn">Needs at least one of ⌃ ⌥ ⌘. In SIZE, ←/→ picks grow · shrink · reset. Combos taken by another app fail to register and show here.</p>`;
+    return h;
+  }
+
+  function secDeveloper(s) {
+    let h = head(5, "For debugging the companion window.");
+    h += `<div class="hk row" data-act="devMode"><span class="lbl">DEV MODE<small>titled window, dev rows</small></span><span class="box ${s.devMode ? "on" : "off"}" data-btn="devMode">${s.devMode ? "ON" : "OFF"}</span></div>`;
+    h += `<div class="hk row" data-act="reload"><span class="lbl">RELOAD<small>reload http://localhost:12393</small></span><span class="box" data-btn="reload">RELOAD</span></div>`;
+    h += `<div class="hk row" data-act="revealLogs"><span class="lbl">LOG FOLDER<small>${E(s.logDir)}</small></span><span class="box" data-btn="revealLogs">REVEAL</span></div>`;
+    h += `<div class="hk row" data-act="permissions"><span class="lbl">PERMISSIONS<small>first-launch screen</small></span><span class="box" data-btn="permissions">OPEN</span></div>`;
+    h += `<div class="hk row last" data-act="inspectorHint"><span class="lbl">WEB INSPECTOR<small>isInspectable = true</small></span><span class="note" style="padding:0">Safari ▸ Settings ▸ Advanced ▸ “Show features for web developers”,<br>then Develop ▸ <b>this Mac</b> ▸ Amadeus ▸ localhost.</span></div>`;
+    return h;
+  }
+
+  function secAbout(s) {
+    let h = head(6, "");
+    h += `<div class="about"><img src="amadeus-logo.png" alt="Amadeus" onerror="AM_logoFallback(this)"><div class="kv">` +
+      `<div><span>APP</span>Amadeus for macOS</div>` +
+      `<div><span>VERSION</span>${E(s.version)}</div>` +
+      `<div><span>BUILD</span>${E(s.build)}</div>` +
+      `<div><span>BUNDLE</span>${E(s.bundleId)}</div>` +
+      `<div><span>COMPANION</span>http://localhost:12393</div>` +
+      `<div><span>CORE / HANDS</span>:12394 · :12396</div>` +
+      `<div><span>LOGS</span>${E(s.logDir)}</div>` +
+      `<div><span>SETTINGS</span>UserDefaults · com.kimi.amadeus</div>` +
+      `</div></div><p class="note" style="margin-top:12px">Fonts: DotGothic16, DSEG7/14, B612 Mono, IBM Plex Mono (SIL OFL).</p>`;
+    return h;
+  }
+
+  const RENDER = { 1: secServices, 2: secCalendar, 3: secBehaviour, 4: secHotkeys, 5: secDeveloper, 6: secAbout };
+
+  function paneRows() { return [...document.querySelectorAll("#pane .row")]; }
+
+  function render(s) {
+    const scroll = $("#pane").scrollTop;
+    renderMenu(s);
+    $("#pane").innerHTML = RENDER[section](s);
+    $("#pane").scrollTop = scroll;
+    const rows = paneRows();
+    if (row >= rows.length) row = Math.max(0, rows.length - 1);
+    rows.forEach((r, i) => r.classList.toggle("cur", focus === "pane" && i === row && !r.classList.contains("rec")));
+    if (focus === "pane" && rows[row]) rows[row].scrollIntoView({ block: "nearest" });
+    const range = $("#idleRange");
+    if (range) range.addEventListener("change", () => AM.send("idle", { seconds: IDLE_STEPS[parseInt(range.value, 10)] }));
+    // context soft key
+    let mid = "OK";
+    if (section === 4) mid = s.recording ? "CANCEL" : "RECORD";
+    else if (section === 1) mid = "RESTART";
+    else if (section === 2 || section === 3 || section === 5) mid = "TOGGLE";
+    $("#skMid").textContent = mid;
+  }
+  function rerender() { if (AM.state) render(AM.state); }
+
+  /* ---------------- actions ---------------- */
+  function idleStep(d) {
+    const v = AM.state.idleSeconds || 60;
+    let i = IDLE_STEPS.findIndex((x) => x >= v); if (i < 0) i = IDLE_STEPS.length - 1;
+    if (d < 0 && IDLE_STEPS[i] === v) i -= 1; else if (d < 0) i -= 1;
+    if (d > 0 && IDLE_STEPS[i] === v) i += 1;
+    i = Math.max(0, Math.min(IDLE_STEPS.length - 1, i));
+    AM.send("idle", { seconds: IDLE_STEPS[i] });
+  }
+  function doAct(a) {
+    if (!a) return;
+    const i = a.indexOf(":"), cmd = i < 0 ? a : a.slice(0, i), arg = i < 0 ? null : a.slice(i + 1);
+    switch (cmd) {
+      case "restart": AM.send("restart", { unit: arg }); break;
+      case "log": AM.send("log", { unit: arg }); break;
+      case "supervise": AM.send("supervise", { unit: arg }); break;
+      case "rec": if (AM.state.recording) AM.send("hotkeyCancel"); else AM.send("hotkeyRecord", { action: arg }); break;
+      case "clear": AM.send("hotkeyClear", { action: arg }); break;
+      case "clearSize": ["sizeUp", "sizeDown", "sizeReset"].forEach((x) => AM.send("hotkeyClear", { action: x })); break;
+      case "calToggle": AM.send("calToggle", { id: arg }); break;
+      case "idleUp": idleStep(1); break;
+      case "idleDown": idleStep(-1); break;
+      default: AM.send(cmd);
+    }
+  }
+  function setSection(n, toPane) {
+    if (AM.state && AM.state.recording) AM.send("hotkeyCancel");
+    section = n; row = 0; sizePart = 0; $("#pane").scrollTop = 0;
+    focus = toPane ? "pane" : "menu";
+    rerender();
+  }
+  function ok() {
+    if (focus === "menu") { focus = "pane"; row = 0; rerender(); return; }
+    const r = paneRows()[row]; if (r) doAct(r.dataset.act);
+  }
+  function back() {
+    if (AM.state && AM.state.recording) { AM.send("hotkeyCancel"); return; }
+    if (focus === "pane") { focus = "menu"; rerender(); return; }
+    AM.send("closeWindow");
+  }
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-btn]");
+    if (b) {
+      const a = b.dataset.btn;
+      if (a.startsWith("rec:") && b.classList.contains("grp")) sizePart = ["sizeUp", "sizeDown", "sizeReset"].indexOf(a.slice(4));
+      doAct(a); return;
+    }
+    const li = e.target.closest("#menu li[data-sec]");
+    if (li) { setSection(parseInt(li.dataset.sec, 10), false); return; }
+    const r = e.target.closest("#pane .row");
+    if (r) {
+      focus = "pane"; row = paneRows().indexOf(r);
+      if (r.closest(".cals")) doAct(r.dataset.act);
+      rerender();
+    }
+  });
+  $("#wClose").addEventListener("click", () => AM.send("closeWindow"));
+  $("#wMin").addEventListener("click", () => AM.send("minimize"));
+  $("#skMenu").addEventListener("click", () => { focus = "menu"; rerender(); });
+  $("#pkMenu").addEventListener("click", () => { focus = "menu"; rerender(); });
+  $("#skMid").parentElement.addEventListener("click", ok);
+  $("#pkOk").addEventListener("click", ok);
+  $("#skBack").addEventListener("click", back);
+  $("#pkBack").addEventListener("click", back);
+
+  document.addEventListener("keydown", (e) => {
+    if (AM.state && AM.state.recording) return; // the app captures keys while recording
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target && e.target.tagName === "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
+    const k = e.key;
+    if (k >= "1" && k <= "6") { setSection(parseInt(k, 10), false); e.preventDefault(); return; }
+    if (focus === "menu") {
+      if (k === "ArrowDown") { setSection(section % 6 + 1, false); e.preventDefault(); }
+      else if (k === "ArrowUp") { setSection((section + 4) % 6 + 1, false); e.preventDefault(); }
+      else if (k === "Enter" || k === "ArrowRight" || k === " ") { ok(); e.preventDefault(); }
+      else if (k === "Escape") { back(); e.preventDefault(); }
+      return;
+    }
+    const n = paneRows().length;
+    if (k === "ArrowDown") { row = Math.min(n - 1, row + 1); sizePart = 0; rerender(); e.preventDefault(); }
+    else if (k === "ArrowUp") { row = Math.max(0, row - 1); sizePart = 0; rerender(); e.preventDefault(); }
+    else if (k === "Enter" || k === " ") { ok(); e.preventDefault(); }
+    else if (k === "Escape" || k === "ArrowLeft" && !(section === 4 && row === 5) && !(section === 3 && row === 0)) { back(); e.preventDefault(); }
+    else if (section === 4 && row === 5 && (k === "ArrowLeft" || k === "ArrowRight")) { sizePart = (sizePart + (k === "ArrowRight" ? 1 : 2)) % 3; rerender(); e.preventDefault(); }
+    else if (section === 3 && row === 0 && (k === "ArrowLeft" || k === "ArrowRight")) { idleStep(k === "ArrowRight" ? 1 : -1); e.preventDefault(); }
+    else if (section === 4 && (k === "Backspace" || k === "Delete")) { const r = paneRows()[row]; if (r) { const c = r.querySelector("[data-btn^='clear']"); if (c) doAct(c.dataset.btn); } e.preventDefault(); }
+  });
+
+  // the app can jump to a section (e.g. "Open Settings…" from the menu)
+  window.amadeusSection = function (n) { setSection(Math.min(6, Math.max(1, n | 0)), false); };
+
+  AM.onState(render);
+})();
+</script>
+</body>
+</html>

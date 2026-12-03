@@ -1,0 +1,171 @@
+/* ============================================================
+   Direction B — "Phone LCD"  (adapted from amadeus-app-mockups/b/b.css)
+   Amber dot-matrix LCD, DSEG digits, numbered menu lists, soft keys.
+   ============================================================ */
+
+@font-face { font-family: "DotGothic16"; src: url(fonts/DotGothic16-Regular.woff2) format("woff2"); }
+@font-face { font-family: "DSEG7"; src: url(fonts/DSEG7Classic-Regular.woff2) format("woff2"); }
+@font-face { font-family: "DSEG7"; font-weight: 700; src: url(fonts/DSEG7Classic-Bold.woff2) format("woff2"); }
+@font-face { font-family: "DSEG14"; src: url(fonts/DSEG14Classic-Regular.woff2) format("woff2"); }
+@font-face { font-family: "B612 Mono"; font-weight: 400; src: url(fonts/B612Mono-Regular.woff2) format("woff2"); }
+@font-face { font-family: "B612 Mono"; font-weight: 700; src: url(fonts/B612Mono-Bold.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 600; src: url(fonts/ibm-plex-mono-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; src: url(fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2"); }
+
+:root {
+  --lcd: #ffb43c;
+  --lcd-bg: #120b05;
+  --lcd-dim: #9a6a2c;
+  --lcd-faint: #4a3214;
+  --lcd-ghost: #23170a;
+  --body-1: #3d3f45;
+  --body-2: #2a2c30;
+  --body-3: #1b1c1f;
+  --accent: #c2551d;
+  --err: #ff5a3c;
+  --dot: "DotGothic16", monospace;
+  --seg: "DSEG7", monospace;
+  --b612: "B612 Mono", monospace;
+  --sys: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --glowtxt: 0 0 4px rgba(255,180,60,.45);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #0a0a0b; }
+body { color: var(--lcd); font: 14px/1.4 var(--dot); -webkit-font-smoothing: antialiased; overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default; }
+svg { display: block; }
+/* inside the app the native window is transparent: only the phone body is drawn */
+html.inapp, html.inapp body { background: transparent; }
+
+/* ---------- LCD primitives ---------- */
+.lcd {
+  position: relative; color: var(--lcd); text-shadow: var(--glowtxt);
+  background-color: var(--lcd-bg);
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(255,180,60,.07) .8px, transparent 1.2px),
+    linear-gradient(180deg, rgba(255,180,60,.04), rgba(0,0,0,0) 40%);
+  background-size: 3px 3px, 100% 100%;
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 24px rgba(0,0,0,.8);
+}
+.lcd-status { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 10px; font: 12px/24px var(--dot); color: var(--lcd); }
+.lcd-status .clk { margin-left: auto; font: 12px/24px var(--seg); letter-spacing: .04em; }
+.sig { display: flex; align-items: flex-end; gap: 1px; height: 10px; }
+.sig i { width: 2px; background: var(--lcd); display: block; }
+.sig i.o { background: var(--lcd-ghost); }
+.sig i:nth-child(1) { height: 3px; } .sig i:nth-child(2) { height: 5px; } .sig i:nth-child(3) { height: 7px; } .sig i:nth-child(4) { height: 10px; }
+.bat { width: 18px; height: 9px; border: 1px solid var(--lcd); padding: 1px; display: flex; gap: 1px; position: relative; }
+.bat::after { content: ""; position: absolute; right: -3px; top: 2px; width: 2px; height: 3px; background: var(--lcd); }
+.bat i { flex: 1; background: var(--lcd); }
+.bat i.o { background: transparent; }
+
+.inv { background: var(--lcd); color: var(--lcd-bg); text-shadow: none; }
+.titlebar { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 10px; font: 14px/24px var(--dot); letter-spacing: .06em; }
+.titlebar .r { margin-left: auto; font: 13px/24px var(--dot); }
+.titlebar svg { flex-shrink: 0; }
+
+.softkeys { display: flex; align-items: center; height: 26px; padding: 0 10px; border-top: 1px solid var(--lcd-faint); font: 13px/26px var(--dot); letter-spacing: .1em; }
+.softkeys > span { flex: 1; cursor: pointer; }
+.softkeys > span:nth-child(2) { text-align: center; }
+.softkeys > span:nth-child(3) { text-align: right; }
+.softkeys .mid { display: inline-block; padding: 0 10px; background: var(--lcd); color: var(--lcd-bg); text-shadow: none; line-height: 18px; }
+
+.d { color: var(--lcd-dim); text-shadow: none; }
+.f { color: var(--lcd-faint); text-shadow: none; }
+.seg { font-family: var(--seg); }
+
+/* phone body shell */
+.shell {
+  position: relative; padding: 10px;
+  background: linear-gradient(180deg, var(--body-1), var(--body-2) 55%, #25272b);
+  border: 1px solid #111;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 -1px 0 rgba(0,0,0,.5), 0 30px 80px rgba(0,0,0,.6);
+}
+html.inapp .shell { box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 -1px 0 rgba(0,0,0,.5); }
+.shell .bezel { padding: 3px; background: #050505; box-shadow: inset 0 0 0 1px #000, 0 1px 0 rgba(255,255,255,.08); }
+.engr { font: 9px/12px var(--b612); letter-spacing: .24em; color: #6c6e75; text-shadow: 0 1px 0 rgba(0,0,0,.6); }
+
+/* physical keys */
+.keys { display: flex; align-items: center; gap: 12px; height: 52px; padding: 8px 4px 0; }
+.pk {
+  height: 30px; min-width: 88px; padding: 0 12px; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(180deg, #4a4c52, #303237); border: 1px solid #111;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 2px 0 #121316;
+  font: 10px/1 var(--b612); font-weight: 700; letter-spacing: .2em; color: #d9d6cf; cursor: pointer;
+}
+.pk:active { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 1px 0 #121316; }
+.pk.ok { min-width: 0; width: 44px; height: 44px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #e0733a, var(--accent) 55%, #7a3210); box-shadow: 0 0 0 4px #222428, 0 0 0 5px #0e0f11, inset 0 1px 0 rgba(255,255,255,.25); color: #fff2e6; letter-spacing: .1em; }
+.pk.dis { opacity: .45; cursor: default; }
+.keys .sp { flex: 1; }
+
+/* small chip key for hotkeys */
+.ck {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 40px; height: 34px; padding: 0 6px;
+  background: linear-gradient(180deg, #45474d, #2e3035); border: 1px solid #0e0f11;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 2px 0 #121316;
+  color: #ecebe6; font: 700 14px/14px var(--b612); text-shadow: none;
+}
+.ck small { font: 400 7px/9px var(--b612); letter-spacing: .16em; color: #a8a6a0; margin-top: 2px; }
+.plus { color: var(--lcd-dim); font: 12px var(--dot); margin: 0 4px; text-shadow: none; }
+
+/* ---------- lists ---------- */
+.list { list-style: none; }
+.list li { position: relative; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; font: 14px/28px var(--dot); }
+.list li .n { width: 14px; font: 14px/28px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+.list li .r { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.list li .k { font: 12px/28px var(--dot); color: var(--lcd-dim); text-shadow: none; letter-spacing: .04em; }
+.list li.sel { background: var(--lcd); color: var(--lcd-bg); text-shadow: none; }
+.list li.sel .n, .list li.sel .k, .list li.sel .d { color: var(--lcd-bg); }
+.list .cap { height: 22px; font: 11px/22px var(--dot); letter-spacing: .24em; color: var(--lcd-dim); text-shadow: none; border-top: 1px dashed var(--lcd-faint); margin-top: 2px; }
+.list .cap:first-child { border-top: 0; margin-top: 0; }
+.list li.act { cursor: pointer; }
+
+.stt { display: inline-flex; align-items: center; gap: 6px; font: 13px var(--dot); letter-spacing: .04em; white-space: nowrap; }
+.stt i { width: 8px; height: 8px; display: block; background: var(--lcd); box-shadow: 0 0 4px rgba(255,180,60,.6); flex-shrink: 0; }
+.stt.stop i { background: transparent; border: 1px solid var(--lcd-dim); box-shadow: none; }
+.stt.stop { color: var(--lcd-dim); text-shadow: none; }
+.stt.err { color: var(--err); text-shadow: 0 0 4px rgba(255,90,60,.5); }
+.stt.err i { background: var(--err); box-shadow: 0 0 6px rgba(255,90,60,.8); }
+.stt.wait i { animation: blink 1s steps(2) infinite; }
+.stt.need { color: var(--lcd); }
+.stt.need i { width: 0; height: 0; background: none; box-shadow: none; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid var(--lcd); }
+.stt .t { font: 11px var(--seg); color: var(--lcd-dim); text-shadow: none; }
+li.sel .stt, li.sel .stt.err, li.sel .stt.stop { color: var(--lcd-bg); text-shadow: none; }
+li.sel .stt i { background: var(--lcd-bg); box-shadow: none; border-color: var(--lcd-bg); }
+@keyframes blink { 50% { opacity: .15; } }
+
+.rbtn { width: 20px; height: 20px; border: 1px solid var(--lcd-dim); display: flex; align-items: center; justify-content: center; color: var(--lcd); cursor: pointer; flex-shrink: 0; }
+.rbtn.err { border-color: var(--err); color: var(--err); }
+li.sel .rbtn { border-color: var(--lcd-bg); color: var(--lcd-bg); }
+.box { display: inline-block; height: 18px; padding: 0 6px; border: 1px solid var(--lcd); font: 12px/16px var(--dot); white-space: nowrap; cursor: pointer; }
+.box.on { background: var(--lcd); color: var(--lcd-bg); text-shadow: none; }
+.box.off { border-color: var(--lcd-dim); color: var(--lcd-dim); text-shadow: none; }
+.box.dis { border-color: var(--lcd-faint); color: var(--lcd-faint); text-shadow: none; cursor: default; }
+li.sel .box { border-color: var(--lcd-bg); }
+li.sel .box.on { background: var(--lcd-bg); color: var(--lcd); }
+li.sel .box.off { color: var(--lcd-bg); }
+.errline { margin: 0 10px 4px 32px; padding: 2px 6px; border-left: 2px solid var(--err); font: 12px/16px var(--dot); color: #ff8a6e; text-shadow: none; }
+
+.segbar { display: flex; gap: 2px; }
+.segbar i { width: 5px; height: 12px; background: var(--lcd); box-shadow: 0 0 4px rgba(255,180,60,.5); }
+.segbar i.o { background: var(--lcd-ghost); box-shadow: none; }
+li.sel .segbar i { background: var(--lcd-bg); box-shadow: none; }
+li.sel .segbar i.o { background: rgba(18,11,5,.25); }
+
+/* window chrome strip */
+.topstrip { display: flex; align-items: center; height: 20px; padding: 0 4px 8px; gap: 10px; }
+.topstrip .grill { width: 96px; height: 6px; margin: 0 auto; background: repeating-linear-gradient(90deg, #0d0e10 0 2px, transparent 2px 4px); border-radius: 3px; }
+.wbtn { width: 12px; height: 12px; background: linear-gradient(#4a4c52, #2e3035); border: 1px solid #0e0f11; display: flex; align-items: center; justify-content: center; color: #9a9890; cursor: pointer; }
+.wbtn:hover { color: var(--lcd); }
+
+/* demo backdrop (only outside the app, for screenshots) */
+.backdrop { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: radial-gradient(800px 500px at 50% 40%, #1d1d20, #0b0b0c 75%); }
+html.inapp .backdrop { display: block; background: none; }
+
+/* ---------- logo fallback ----------
+   The public repo ships without amadeus-logo.png. Pages use
+   <img src="amadeus-logo.png" onerror="AM_logoFallback(this)">; when the file is missing the
+   image is replaced by this text wordmark. Copy a private logo in with AMADEUS_PRIVATE_ASSETS. */
+.wordmark { display: inline-block; font: 400 30px/1 var(--b612); letter-spacing: .18em; text-transform: uppercase;
+  color: var(--lcd); text-shadow: 0 0 6px rgba(255,120,0,.55); padding: 10px 12px; border: 1px solid var(--lcd-dim); white-space: nowrap; }
+.about .wordmark { font-size: 26px; padding: 16px 14px; }

@@ -1,0 +1,5 @@
+# build output
+build/
+# private, non-redistributable assets must never land in the repo (see README: AMADEUS_PRIVATE_ASSETS)
+Resources/ui/amadeus-logo.png
+*.bak*

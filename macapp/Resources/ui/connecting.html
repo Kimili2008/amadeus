@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Amadeus — connecting</title>
+<link rel="stylesheet" href="b.css">
+<style>
+  html, body { height: 100%; }
+  html.inapp, html.inapp body { background: transparent; }
+  body { display: flex; align-items: center; justify-content: center; }
+  .chip { display: flex; align-items: stretch; padding: 3px; background: linear-gradient(#3d3f45, #2a2c30); border: 1px solid #0e0f11; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
+  .chip .lcd { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 232px; padding: 8px 12px; }
+  .big { font: 16px/22px var(--dot); letter-spacing: .14em; display: flex; align-items: center; gap: 10px; }
+  .big i { width: 8px; height: 8px; background: var(--lcd); box-shadow: 0 0 6px var(--lcd); animation: blink 1s steps(2) infinite; }
+  .small { font: 12px/16px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+  .small .seg { font-size: 11px; }
+  .dots::after { content: ""; animation: dots 1.5s steps(4) infinite; }
+  @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+</style>
+<script src="bridge.js"></script>
+</head>
+<body data-page="connecting">
+  <div class="chip"><div class="lcd">
+    <div class="big"><i></i><span class="dots">CONNECTING</span></div>
+    <div class="small">OLV <span class="seg">:12393</span> · retry every <span class="seg">2</span>s · try <span class="seg" id="n">1</span></div>
+  </div></div>
+<script>
+  window.amadeusAttempt = function (n) { document.getElementById("n").textContent = String(n); };
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Amadeus — permissions</title>
+<link rel="stylesheet" href="b.css">
+<style>
+  body.perms { width: 1000px; height: 720px; }
+  html.inapp body.perms { width: 720px; height: 560px; }
+  .shell.win { width: 720px; height: 560px; }
+  .phead { display: flex; align-items: center; gap: 20px; padding: 16px 16px 12px; border-bottom: 1px solid var(--lcd-faint); }
+  .phead img { height: 56px; display: block; filter: drop-shadow(0 0 6px rgba(255,120,0,.35)); }
+  .phead h1 { font: 400 20px/28px var(--dot); letter-spacing: .04em; }
+  .phead p { font: 13px/18px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+  .pnote { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px; font: 13px/30px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+  .pnote b { font-weight: 400; color: var(--lcd); text-shadow: var(--glowtxt); }
+  .prow { display: flex; align-items: center; gap: 12px; height: 72px; padding: 0 14px; border-bottom: 1px dashed var(--lcd-faint); cursor: pointer; }
+  .prow .n { font: 22px/1 var(--seg); width: 22px; color: var(--lcd-dim); text-shadow: none; }
+  .prow .ic { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--lcd-dim); }
+  .prow .tx { flex: 1; }
+  .prow .tx b { display: block; font: 400 16px/20px var(--dot); letter-spacing: .08em; }
+  .prow .tx span { display: block; font: 13px/18px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+  .prow .stt { width: 148px; }
+  .prow .act { width: 84px; text-align: right; }
+  .prow.sel { background: rgba(255,180,60,.08); box-shadow: inset 3px 0 0 var(--lcd); }
+  .prow.sel .n { color: var(--lcd); }
+  .prow.sel .ic { border-color: var(--lcd); }
+  .softkeys .dis { color: var(--lcd-faint); text-shadow: none; }
+</style>
+<script src="bridge.js"></script>
+</head>
+<body class="perms" data-page="permissions">
+<div class="backdrop">
+  <div class="shell win">
+    <div class="topstrip">
+      <span class="wbtn" id="wClose" title="Close"><svg width="6" height="6" viewBox="0 0 6 6" stroke="currentColor" stroke-width="1.2"><path d="M.5.5l5 5M5.5.5l-5 5"/></svg></span>
+      <span class="grill"></span>
+      <span class="engr">AM-06 · SETUP</span>
+    </div>
+    <div class="bezel"><div class="lcd" style="height:454px;">
+      <div class="lcd-status" id="status"></div>
+      <div class="titlebar inv">&#x521d;&#x56de;&#x8d77;&#x52d5; FIRST LAUNCH<span class="r" id="cnt">1/3</span></div>
+      <div class="phead">
+        <img src="amadeus-logo.png" alt="Amadeus" onerror="AM_logoFallback(this)">
+        <div><h1>Amadeus needs three permissions</h1><p>macOS asks once for each. Change them any time in System Settings.</p></div>
+      </div>
+      <div id="rows"></div>
+      <div class="pnote"><b>CONTINUE</b> only needs <b>1 MICROPHONE</b>. The rest can wait.</div>
+      <div class="softkeys" style="position:absolute; left:0; right:0; bottom:0;"><span id="skQuit">QUIT</span><span><span class="mid" id="skMid">GRANT</span></span><span id="skCont">CONTINUE ▶</span></div>
+    </div></div>
+    <div class="keys">
+      <span class="pk" id="pkQuit">QUIT</span><span class="sp"></span><span class="pk ok" id="pkOk">OK</span><span class="sp"></span><span class="pk" id="pkCont">CONTINUE</span>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const ROWS = [
+    { id: "mic", cmd: "permMic", title: "MICROPHONE", sub: "So she can hear you. Required.",
+      ic: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5.5" y="1.5" width="5" height="8"/><path d="M3 7.5v1a5 5 0 0 0 10 0v-1M8 13.5v2M5 15.25h6"/></svg>' },
+    { id: "ax", cmd: "permAx", title: "ACCESSIBILITY", sub: "Lets the hands service open apps, type, move windows.",
+      ic: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="2.75" r="1.25"/><path d="M2.5 5.5h11M8 5.5v4.5M8 10l-3 4.5M8 10l3 4.5"/></svg>' },
+    { id: "cal", cmd: "permCal", title: "CALENDARS", sub: "Reads today’s events so she can mention them.",
+      ic: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3"/><path d="M5 9.5h2M9 9.5h2M5 12h2"/></svg>' },
+  ];
+  let sel = -1;
+
+  function look(st) {
+    // st: granted | denied | restricted | notDetermined | needed | writeOnly
+    if (st === "granted") return { stt: '<span class="stt"><i></i>GRANTED</span>', act: '<span class="box off">DONE</span>', done: true };
+    if (st === "denied" || st === "restricted") return { stt: '<span class="stt err"><i></i>' + (st === "denied" ? "DENIED" : "RESTRICTED") + "</span>", act: '<span class="box on">SETTINGS</span>', done: false };
+    if (st === "needed" || st === "writeOnly") return { stt: '<span class="stt need"><i></i>NEEDS ACTION</span>', act: '<span class="box on">GRANT</span>', done: false };
+    return { stt: '<span class="stt stop"><i></i>NOT ASKED</span>', act: '<span class="box">ASK</span>', done: false };
+  }
+
+  function render(s) {
+    const P = s.perms || {};
+    const looks = ROWS.map((r) => look(P[r.id]));
+    if (sel < 0 || (looks[sel] && looks[sel].done)) { sel = looks.findIndex((l) => !l.done); if (sel < 0) sel = 0; }
+    $("#rows").innerHTML = ROWS.map((r, i) => {
+      const L = looks[i];
+      return `<div class="prow${i === sel ? " sel" : ""}" data-i="${i}"><span class="n">${i + 1}</span><span class="ic">${r.ic}</span>` +
+        `<span class="tx"><b>${r.title}</b><span>${r.sub}</span></span>${L.stt}<span class="act">${L.act}</span></div>`;
+    }).join("");
+    const done = looks.filter((l) => l.done).length;
+    $("#cnt").textContent = Math.min(3, done + 1) + "/3";
+    $("#status").innerHTML = AM.statusRow(s, AM.unitsUp(s) ? "LINK " + AM.unitsUp(s) + "/3" : "NO LINK YET");
+    const canGo = P.mic === "granted";
+    $("#skCont").classList.toggle("dis", !canGo);
+    $("#pkCont").classList.toggle("dis", !canGo);
+    $("#skMid").textContent = looks[sel] && looks[sel].done ? "OK" : (P[ROWS[sel].id] === "denied" ? "SETTINGS" : "GRANT");
+  }
+
+  function grant() { const r = ROWS[sel]; if (r) AM.send(r.cmd); }
+  function cont() { if (AM.state && AM.state.perms && AM.state.perms.mic === "granted") AM.send("permContinue"); }
+  document.addEventListener("click", (e) => {
+    const row = e.target.closest(".prow");
+    if (row) { sel = parseInt(row.dataset.i, 10); if (AM.state) render(AM.state); if (e.target.closest(".act")) grant(); }
+  });
+  $("#wClose").addEventListener("click", () => AM.send("closeWindow"));
+  $("#skQuit").addEventListener("click", () => AM.send("quit"));
+  $("#pkQuit").addEventListener("click", () => AM.send("quit"));
+  $("#skMid").parentElement.addEventListener("click", grant);
+  $("#pkOk").addEventListener("click", grant);
+  $("#skCont").addEventListener("click", cont);
+  $("#pkCont").addEventListener("click", cont);
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey) return;
+    if (e.key === "ArrowDown") { sel = (sel + 1) % 3; render(AM.state); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { sel = (sel + 2) % 3; render(AM.state); e.preventDefault(); }
+    else if (e.key >= "1" && e.key <= "3") { sel = parseInt(e.key, 10) - 1; render(AM.state); e.preventDefault(); }
+    else if (e.key === "Enter" || e.key === " ") { grant(); e.preventDefault(); }
+    else if (e.key === "ArrowRight" || e.key === "Tab") { cont(); e.preventDefault(); }
+  });
+  AM.onState(render);
+})();
+</script>
+</body>
+</html>
