@@ -62,6 +62,21 @@
   .ev .tm { font: 13px var(--seg); width: 108px; flex-shrink: 0; }
   .ev .cl { margin-left: auto; font-size: 12px; color: var(--lcd-dim); text-shadow: none; }
   .sub { margin: 14px 0 4px; font: 11px/22px var(--dot); letter-spacing: .24em; color: var(--lcd-dim); text-shadow: none; border-top: 1px dashed var(--lcd-faint); }
+  /* AMA-23 calls */
+  .hk .opts { display: inline-flex; gap: 6px; align-items: center; }
+  .hk .opts .box.part { outline: 1px dashed var(--lcd); outline-offset: 2px; }
+  .tone { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+  .tone .nm { font: 14px/20px var(--dot); max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tone .arr { font: 12px var(--dot); color: var(--lcd-dim); text-shadow: none; cursor: pointer; padding: 0 2px; }
+  .tone .arr:hover { color: var(--lcd); }
+  .box.play i { display: inline-block; width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 6px solid currentColor; margin-right: 5px; vertical-align: 0; }
+  .box.play.on i { width: 6px; height: 6px; border: 0; background: currentColor; }
+  .cals.tones li { height: 28px; font-size: 13px; }
+  .cals.tones li .sz { margin-left: auto; font: 11px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+  .cals.tones .rad { width: 12px; height: 12px; border: 1px solid var(--lcd); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .cals.tones .rad.on::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--lcd); box-shadow: 0 0 4px rgba(255,180,60,.6); }
+  .callst { font: 12px/18px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+  .callst b { font-weight: 400; color: var(--lcd); text-shadow: var(--glowtxt); }
   /* about */
   .about { display: flex; gap: 24px; align-items: flex-start; margin-top: 8px; }
   .about img { width: 180px; filter: drop-shadow(0 0 8px rgba(255,120,0,.35)); }
@@ -109,6 +124,8 @@
     { n: 6, name: "ABOUT", jp: "\u60c5\u5831" },
   ];
   const IDLE_STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600];
+  const COOL_STEPS = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60];   // AMA-23 call cooldown, minutes
+  const WHEN = ["hidden", "mini", "locked"];
   const HOTKEY_ROWS = [
     { id: "showHide", lbl: "SHOW / HIDE", sub: "bring her back or tuck away" },
     { id: "mute", lbl: "MUTE MIC", sub: "toggle" },
@@ -121,7 +138,7 @@
 
   let section = Math.min(6, Math.max(1, parseInt(AM.param("section") || "1", 10) || 1));
   let focus = AM.param("focus") === "pane" ? "pane" : "menu";
-  let row = 0;            // selected row in the pane
+  let row = parseInt(AM.param("row") || "0", 10) || 0;   // selected row in the pane
   let sizePart = 0;       // which of the 3 SIZE bindings is targeted
 
   function fmtIdle(s) { return s >= 60 ? (s % 60 === 0 ? (s / 60) + "m" : Math.floor(s / 60) + "m" + (s % 60) + "s") : s + "s"; }
@@ -211,7 +228,7 @@
   function secBehaviour(s) {
     let h = head(3, "How she behaves on the desktop.");
     const v = s.idleSeconds || 60;
-    h += `<div class="hk row" data-act="idleUp" style="height:auto; padding:8px 0;"><span class="lbl">IDLE INTERVAL<small>silence before she speaks up</small></span>` +
+    h += `<div class="hk row" data-act="idleUp" data-lr="idle" style="height:auto; padding:8px 0;"><span class="lbl">IDLE INTERVAL<small>silence before she speaks up</small></span>` +
       `<span style="display:flex; flex-direction:column;"><span class="val"><span class="stepper" data-btn="idleDown">−</span><span class="big">${v < 60 ? v : (v % 60 === 0 ? v / 60 : Math.floor(v / 60) + ":" + AM.pad2(v % 60))}</span><span class="unit">${v >= 60 ? "MIN" : "SEC"}</span><span class="stepper" data-btn="idleUp">+</span></span>` +
       `<input class="lcdr" id="idleRange" type="range" min="0" max="${IDLE_STEPS.length - 1}" step="1" value="${Math.max(0, IDLE_STEPS.indexOf(IDLE_STEPS.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a)))}"></span>` +
       `<span class="clr d">5 s … 10 min</span></div>`;
@@ -223,8 +240,42 @@
     h += tog("launchAtLogin", "LAUNCH AT LOGIN", "SMAppService.mainApp", L.on, E(L.status || ""));
     h += `<p class="note">The interval is OLV's own frontend setting (localStorage <b>proactiveSpeakSettings.idleSecondsToSpeak</b>, OLV default 5 s). ` +
       `The app writes it before OLV's page starts, so a change applies at the next companion reload (Developer ▸ RELOAD).</p>`;
+    h += secCalls(s, tog);
     return h;
   }
+
+  /* AMA-23: while she is away (hidden, mini, screen locked) the idle line is held back and she calls instead */
+  function secCalls(s, tog) {
+    const c = s.calls || {};
+    let h = `<div class="sub">CALLS \u7740\u4fe1</div>`;
+    h += tog("callsEnabled", "PHONE CALLS", "away: ring, don't talk", c.enabled, c.enabled ? "" : "away = silent");
+    const w = c.when || {};
+    const opts = WHEN.map((k) => `<span class="box ${w[k] ? "on" : "off"}" data-btn="callWhen:${k}">${k.toUpperCase()}</span>`).join("");
+    h += `<div class="hk row" data-act="callWhen" data-lr="when"><span class="lbl">RING WHEN<small>←/→ pick · OK toggles</small></span><span class="opts">${opts}</span><span class="clr d">locked: rings on unlock</span></div>`;
+    const tones = c.ringtones || [], cur = tones.find((t) => t.id === c.ringtone) || null;
+    const curName = cur ? cur.name : (c.ringtone ? String(c.ringtone).split("/").pop() : "—");
+    h += `<div class="hk row" data-act="ringPreview" data-lr="ring"><span class="lbl">RINGTONE<small>${E(c.ringSeconds || 37)} s or one play, then missed</small></span>` +
+      `<span class="tone"><span class="arr" data-btn="ringPrev">◀</span><span class="nm">${E(curName.replace(/\.[a-z0-9]+$/i, "").toUpperCase())}</span><span class="arr" data-btn="ringNext">▶</span></span>` +
+      `<span class="clr" style="display:flex; gap:6px; align-items:center;"><span class="box play ${c.previewing ? "on" : ""}" data-btn="ringPreview"><i></i>${c.previewing ? "STOP" : "PLAY"}</span><span class="box off" data-btn="ringChoose">CHOOSE FILE…</span></span></div>`;
+    h += `<ul class="cals tones">`;
+    tones.forEach((t) => {
+      h += `<li class="row" data-act="ringSet:${E(t.id)}"><span class="rad ${t.id === c.ringtone ? "on" : ""}"></span>${E(t.name)}<span class="sz">${t.custom ? "CUSTOM FILE" : E(t.dur || "")}</span></li>`;
+    });
+    if (!tones.length) h += `<li class="d" style="cursor:default">no audio files in the folder below</li>`;
+    h += `</ul>`;
+    h += `<p class="note" style="padding:4px 0 2px">FOLDER <b>${E(c.dir || "~/Developer/amadeus-app/private/ringtones")}</b> ${c.dirOk === false ? '<span style="color:var(--err)">(missing)</span>' : ""} <span class="box off" data-btn="ringReveal" style="margin-left:6px">REVEAL</span></p>`;
+    const v = c.cooldownMin || 10;
+    h += `<div class="hk row" data-act="coolUp" data-lr="cool"><span class="lbl">CALL COOLDOWN<small>minimum gap between rings</small></span>` +
+      `<span class="val"><span class="stepper" data-btn="coolDown">−</span><span class="big">${v}</span><span class="unit">MIN</span><span class="stepper" data-btn="coolUp">+</span></span><span class="clr d">1 … 60 min</span></div>`;
+    const st = c.phase && c.phase !== "idle" ? `<b>${E(String(c.phase).toUpperCase())}</b>` : (c.deferred ? "<b>WAITING FOR UNLOCK</b>" : "idle");
+    h += `<div class="hk row last" data-act="callTest"><span class="lbl">TEST CALL<small>ignores cooldown and Focus</small></span><span class="box" data-btn="callTest">RING NOW</span>` +
+      `<span class="clr callst">${st}${c.lastRing ? " · last " + E(c.lastRing) : ""}</span></div>`;
+    h += `<p class="note">While she is away the idle line is held back: no voice, no Live2D. She rings instead (at most once per cooldown, never in study/sleep Focus). ` +
+      `<b>ANSWER</b> brings her back and she says it; <b>DECLINE</b> drops it. Locked or asleep: the call waits and rings when you unlock (dropped after 10 min). ` +
+      `Ringtones are private files read at runtime, never bundled.</p>`;
+    return h;
+  }
+  let callPart = 0;   // which RING WHEN option ←/→ targets
 
   function secHotkeys(s) {
     let h = head(4, "Global, work in any app. Select a row, press OK, then press the new keys.");
@@ -298,6 +349,9 @@
     if (row >= rows.length) row = Math.max(0, rows.length - 1);
     rows.forEach((r, i) => r.classList.toggle("cur", focus === "pane" && i === row && !r.classList.contains("rec")));
     if (focus === "pane" && rows[row]) rows[row].scrollIntoView({ block: "nearest" });
+    if (focus === "pane" && rows[row] && rows[row].dataset.lr === "when") {
+      const b = rows[row].querySelectorAll(".opts .box")[callPart]; if (b) b.classList.add("part");
+    }
     const range = $("#idleRange");
     if (range) range.addEventListener("change", () => AM.send("idle", { seconds: IDLE_STEPS[parseInt(range.value, 10)] }));
     // context soft key
@@ -318,6 +372,20 @@
     i = Math.max(0, Math.min(IDLE_STEPS.length - 1, i));
     AM.send("idle", { seconds: IDLE_STEPS[i] });
   }
+  function coolStep(d) {
+    const v = (AM.state.calls || {}).cooldownMin || 10;
+    let i = COOL_STEPS.findIndex((x) => x >= v); if (i < 0) i = COOL_STEPS.length - 1;
+    if (d < 0) i -= 1; else if (COOL_STEPS[i] === v) i += 1;
+    i = Math.max(0, Math.min(COOL_STEPS.length - 1, i));
+    AM.send("callCooldown", { minutes: COOL_STEPS[i] });
+  }
+  /* ←/→ on rows that carry data-lr */
+  function lrStep(lr, d) {
+    if (lr === "idle") idleStep(d);
+    else if (lr === "cool") coolStep(d);
+    else if (lr === "ring") AM.send("ringStep", { by: d });
+    else if (lr === "when") { callPart = (callPart + (d > 0 ? 1 : 2)) % 3; rerender(); }
+  }
   function doAct(a) {
     if (!a) return;
     const i = a.indexOf(":"), cmd = i < 0 ? a : a.slice(0, i), arg = i < 0 ? null : a.slice(i + 1);
@@ -331,6 +399,12 @@
       case "calToggle": AM.send("calToggle", { id: arg }); break;
       case "idleUp": idleStep(1); break;
       case "idleDown": idleStep(-1); break;
+      case "coolUp": coolStep(1); break;
+      case "coolDown": coolStep(-1); break;
+      case "callWhen": AM.send("callWhen", { which: arg || WHEN[callPart] }); break;
+      case "ringSet": AM.send("ringSet", { id: arg }); break;
+      case "ringPrev": AM.send("ringStep", { by: -1 }); break;
+      case "ringNext": AM.send("ringStep", { by: 1 }); break;
       default: AM.send(cmd);
     }
   }
@@ -363,6 +437,7 @@
     if (r) {
       focus = "pane"; row = paneRows().indexOf(r);
       if (r.closest(".cals")) doAct(r.dataset.act);
+      if (r.dataset.lr === "when") { const ob = e.target.closest(".opts .box"); if (ob) callPart = [...ob.parentElement.children].indexOf(ob); }
       rerender();
     }
   });
@@ -389,12 +464,13 @@
       return;
     }
     const n = paneRows().length;
+    const curRow = paneRows()[row], lr = curRow && curRow.dataset.lr;
     if (k === "ArrowDown") { row = Math.min(n - 1, row + 1); sizePart = 0; rerender(); e.preventDefault(); }
     else if (k === "ArrowUp") { row = Math.max(0, row - 1); sizePart = 0; rerender(); e.preventDefault(); }
     else if (k === "Enter" || k === " ") { ok(); e.preventDefault(); }
-    else if (k === "Escape" || k === "ArrowLeft" && !(section === 4 && row === 5) && !(section === 3 && row === 0)) { back(); e.preventDefault(); }
+    else if (k === "Escape" || k === "ArrowLeft" && !(section === 4 && row === 5) && !lr) { back(); e.preventDefault(); }
     else if (section === 4 && row === 5 && (k === "ArrowLeft" || k === "ArrowRight")) { sizePart = (sizePart + (k === "ArrowRight" ? 1 : 2)) % 3; rerender(); e.preventDefault(); }
-    else if (section === 3 && row === 0 && (k === "ArrowLeft" || k === "ArrowRight")) { idleStep(k === "ArrowRight" ? 1 : -1); e.preventDefault(); }
+    else if (lr && (k === "ArrowLeft" || k === "ArrowRight")) { lrStep(lr, k === "ArrowRight" ? 1 : -1); e.preventDefault(); }
     else if (section === 4 && (k === "Backspace" || k === "Delete")) { const r = paneRows()[row]; if (r) { const c = r.querySelector("[data-btn^='clear']"); if (c) doAct(c.dataset.btn); } e.preventDefault(); }
   });
 

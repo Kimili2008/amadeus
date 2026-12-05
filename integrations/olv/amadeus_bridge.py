@@ -148,6 +148,83 @@ def add_amadeus_routes(router: Any, ws_handler: Any) -> None:
         return {"ok": True, "client": uid}
 
 
+def install_llm_actions(default_context_cache: Any = None) -> bool:
+    """LLM-decided actions (see llm_actions.py): wrap the agent that already exists and every
+    agent OLV creates later (character switch, per-client contexts). Only BasicMemoryAgent-like
+    agents (with `_llm.chat_completion`) are wrapped; for any other agent the keyword hook in
+    install_speech_intent_hook keeps working on its own. Idempotent."""
+    from loguru import logger
+    from src.open_llm_vtuber.agent import agent_factory
+
+    import llm_actions
+
+    llm_actions.log = logger
+    factory = agent_factory.AgentFactory
+    original = factory.create_agent
+    if not getattr(original, "_amadeus_act", False):
+
+        def create_agent_with_actions(*args: Any, **kwargs: Any) -> Any:
+            agent = original(*args, **kwargs)
+            _wrap_agent(agent)
+            return agent
+
+        create_agent_with_actions._amadeus_act = True  # type: ignore[attr-defined]
+        factory.create_agent = staticmethod(create_agent_with_actions)
+    agent = getattr(default_context_cache, "agent_engine", None)
+    return _wrap_agent(agent) if agent is not None else LLM_ACTIONS["active"]
+
+
+LLM_ACTIONS = {"active": False}  # True while the current agent handles actions + fallback itself
+
+
+def _wrap_agent(agent: Any) -> bool:
+    from loguru import logger
+
+    import llm_actions
+
+    try:
+        ok = llm_actions.install_on_agent(agent)
+    except Exception as exc:  # noqa: BLE001 - keep the keyword hook as the safety net
+        logger.warning(f"Amadeus LLM actions not installed: {type(exc).__name__}: {exc}")
+        ok = False
+    LLM_ACTIONS["active"] = ok
+    logger.info(f"Amadeus LLM actions {'enabled' if ok else 'unavailable'} for {type(agent).__name__}")
+    return ok
+
+
+def install_speech_intent_hook() -> bool:
+    """Wrap OLV's process_user_input (typed text and ASR results both pass through it).
+
+    While LLM actions are active (install_llm_actions), the agent's turn wrapper owns the
+    keyword fallback (it runs only when the LLM emitted no action), so this hook does nothing.
+    Otherwise each user utterance goes through the keyword matcher here, as before. The
+    matcher only starts a daemon thread; the text and the reply are never changed. Idempotent."""
+    from loguru import logger
+    from src.open_llm_vtuber.conversations import conversation_utils, group_conversation, single_conversation
+
+    original = conversation_utils.process_user_input
+    if getattr(original, "_amadeus_intent", False):
+        return False
+    from intent import handle_user_text
+
+    async def process_user_input_with_intent(*args: Any, **kwargs: Any) -> str:
+        text = await original(*args, **kwargs)
+        if LLM_ACTIONS["active"]:
+            return text  # handled per turn by llm_actions (LLM action or keyword fallback)
+        try:
+            intent = handle_user_text(text)
+            if intent is not None:
+                logger.info(f"Amadeus intent: {intent.get('intent')} -> {intent.get('type')}")
+        except Exception as exc:  # noqa: BLE001 - never block the conversation
+            logger.warning(f"Amadeus intent hook failed: {type(exc).__name__}: {exc}")
+        return text
+
+    process_user_input_with_intent._amadeus_intent = True  # type: ignore[attr-defined]
+    for module in (conversation_utils, single_conversation, group_conversation):
+        module.process_user_input = process_user_input_with_intent
+    return True
+
+
 def init_client_ws_route_with_bridge(default_context_cache: Any) -> Any:
     """Drop-in replacement for OLV's routes.init_client_ws_route (v1.2.1)."""
     from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -172,5 +249,7 @@ def init_client_ws_route_with_bridge(default_context_cache: Any) -> Any:
             raise
 
     add_amadeus_routes(router, ws_handler)
+    install_llm_actions(default_context_cache)
+    install_speech_intent_hook()
     logger.info("Amadeus bridge enabled: POST /amadeus/speak, GET /amadeus/status")
     return router

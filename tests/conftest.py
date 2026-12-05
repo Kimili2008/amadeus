@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from core.clock import FakeClock
-from core.config import REPO_ROOT, AmadeusConfig, PathsConfig
+from core.config import REPO_ROOT, AmadeusConfig, HandsConfig, HubConfig, PathsConfig
 from core.debounce import EventBatch
 from core.events import Event, EventKind
 from core.persona import Persona, load_persona
@@ -27,6 +27,9 @@ def make_config(tmp_path: Path, **overrides) -> AmadeusConfig:
         audit_file=str(tmp_path / "data" / "audit.jsonl"),
         persona_dir=str(REPO_ROOT / "persona" / "kurisu"),
     )
+    # Never bind the real hub port or contact Hammerspoon from tests unless a test opts in.
+    overrides.setdefault("hub", HubConfig(enabled=False, port=0))
+    overrides.setdefault("hands", HandsConfig(enabled=False, url="http://127.0.0.1:9"))
     return AmadeusConfig(paths=paths, base_dir=tmp_path, **overrides)
 
 

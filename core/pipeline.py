@@ -1,6 +1,7 @@
 """Pipeline: one event batch end to end.
 
-Gatekeeper -> Context Builder -> LLM -> Validate -> Output sink. Any LLM error,
+Gatekeeper -> Context Builder -> LLM -> Validate -> Output sink (-> LLM actions, if a
+dispatcher is set and the line was spoken). Any LLM error,
 validation failure or delivery failure leaves Amadeus silent, is logged, and is never retried.
 """
 
@@ -8,8 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Protocol
+from typing import Any, Protocol
 
+from core.actions import Action, ActionDispatcher
 from core.clock import Clock
 from core.context import ContextBuilder
 from core.debounce import EventBatch
@@ -21,10 +23,16 @@ from core.speech_log import RecordKind, SpeechLog, SpeechRecord
 from core.validation import OutputValidator, ValidationResult
 
 
-class OutputSink(Protocol):
-    """Where an approved utterance goes (Live2D + TTS later; console/list now)."""
+HELD = "held"  # returned by a sink that keeps the line for later (phone call); not spoken yet
 
-    def emit(self, message: str, *, batch: EventBatch) -> None: ...
+
+class OutputSink(Protocol):
+    """Where an approved utterance goes (Live2D + TTS later; console/list now).
+
+    `emit` returns None once the line is delivered, or HELD when a wrapper (the phone-call
+    coordinator) keeps it to speak later; it raises if delivery failed."""
+
+    def emit(self, message: str, *, batch: EventBatch) -> object: ...
 
 
 class ConsoleSink:
@@ -50,6 +58,7 @@ class Outcome(StrEnum):
     VALIDATION_FAILED = "validation_failed"
     LLM_ERROR = "llm_error"
     SINK_ERROR = "sink_error"
+    RINGING = "ringing"  # line held for a phone call; SPOKE or MISSED_CALL is logged later
 
 
 @dataclass(frozen=True)
@@ -59,6 +68,7 @@ class PipelineResult:
     message: str = ""
     error: str | None = None
     validation: ValidationResult | None = None
+    actions: list[Action] = field(default_factory=list)  # LLM actions dispatched after speaking
 
 
 @dataclass
@@ -75,6 +85,7 @@ class Pipeline:
     temperature: float | None = None
     json_mode: bool = True
     raw_log_chars: int = 500
+    dispatcher: ActionDispatcher | None = None  # None = actions in the model output are ignored
 
     def handle(self, batch: EventBatch) -> PipelineResult:
         self._log_user_speech(batch)
@@ -111,16 +122,32 @@ class Pipeline:
         output = result.output
         if not output.should_speak:
             self._record(batch, RecordKind.SILENT, decision, message=output.message)
+            self._drop_actions(output.actions, batch, "not spoken: should_speak false")
             return PipelineResult(Outcome.SILENT, decision, validation=result)
 
         try:
-            self.sink.emit(output.message, batch=batch)
+            delivery = self.sink.emit(output.message, batch=batch)
         except Exception as exc:  # noqa: BLE001 - an undelivered line is not spoken
             error = f"{type(exc).__name__}: {exc}"[: self.raw_log_chars]
             self._record(batch, RecordKind.SINK_ERROR, decision, message=output.message, reason=error)
+            self._drop_actions(output.actions, batch, "not spoken: sink_error")
             return PipelineResult(Outcome.SINK_ERROR, decision, message=output.message, error=error, validation=result)
+        if delivery == HELD:
+            # The phone-call coordinator logs SPOKE on answer or MISSED_CALL on timeout; RINGING
+            # is not counted, so the daily cap sees this line at most once.
+            self._record(batch, RecordKind.RINGING, decision, message=output.message)
+            self._drop_actions(output.actions, batch, "not spoken: held for phone call")
+            return PipelineResult(Outcome.RINGING, decision, message=output.message, validation=result)
         self._record(batch, RecordKind.SPOKE, decision, message=output.message)
-        return PipelineResult(Outcome.SPOKE, decision, message=output.message, validation=result)
+        actions: list[Action] = []
+        if self.dispatcher is not None and output.actions:
+            actions = self.dispatcher.submit(output.actions, "llm", batch_id=batch.id)
+        return PipelineResult(Outcome.SPOKE, decision, message=output.message, validation=result, actions=actions)
+
+    def _drop_actions(self, raw: list[Any], batch: EventBatch, note: str) -> None:
+        # LLM actions run only when the Gatekeeper allowed the batch AND the line was spoken.
+        if self.dispatcher is not None and raw:
+            self.dispatcher.drop_all(raw, "llm", note, batch_id=batch.id)
 
     def _record(
         self,

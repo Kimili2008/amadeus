@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from core.config import AmadeusConfig
 from core.debounce import EventBatch
+from core.events import CalendarSource
 from core.llm.base import ChatMessage
 from core.persona import Persona
 from core.speech_log import RecordKind, SpeechLog, counted_utterances
@@ -22,7 +23,15 @@ Respond with ONLY one JSON object and nothing else, exactly:
   already said it today, or when speaking would interrupt Kimi for no good reason.
 - message: when should_speak is true, 1 to MAX_SENTENCES sentences, starting with exactly
   one emotion tag from: TAGS. When should_speak is false, use "".
+- Optional "actions": a list (max 3) of {"type":"dim","level":0-0.85}, {"type":"clear_overlay"}
+  or {"type":"notify","text":"..."}; they run only if you speak. Usually omit it.
+- {"type":"window_self","op":"grow"|"shrink"} only when Kimi asks for a bigger/smaller window
+  ("bigger", "smaller", "ZH_BIGGER", "ZH_SMALLER"); {"type":"dismiss_window"} only when Kimi explicitly
+  asks you to get rid of / push away the current window.
 - No other keys, no markdown, no commentary outside the JSON."""
+# Chinese "bigger"/"smaller" built from code points (the repo bans literal CJK in source files).
+OUTPUT_CONTRACT = OUTPUT_CONTRACT.replace("ZH_BIGGER", "".join(map(chr, (0x5927, 0x4E00, 0x70B9)))).replace(
+    "ZH_SMALLER", "".join(map(chr, (0x5C0F, 0x4E00, 0x70B9))))
 
 
 class ScheduleItem(BaseModel):
@@ -37,6 +46,7 @@ class ScheduleItem(BaseModel):
 class TaskItem(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
+    id: str | None = None  # optional; lets voice "task_done" tick it (see core.agenda.complete_task)
     title: str
     due: str | None = None
     course: str | None = None
@@ -66,10 +76,13 @@ def load_today(path: str | Path) -> tuple[TodayPlan | None, str | None]:
 
 
 class ContextBuilder:
-    def __init__(self, config: AmadeusConfig, persona: Persona, log: SpeechLog) -> None:
+    def __init__(
+        self, config: AmadeusConfig, persona: Persona, log: SpeechLog, calendar: CalendarSource | None = None,
+    ) -> None:  # fmt: skip
         self.config = config
         self.persona = persona
         self.log = log
+        self.calendar = calendar
 
     def system_message(self) -> str:
         contract = OUTPUT_CONTRACT.replace("MAX_SENTENCES", str(self.config.validation.max_sentences)).replace(
@@ -101,6 +114,7 @@ class ContextBuilder:
         sections = [
             f"Current local time: {local.strftime('%A %Y-%m-%d %H:%M')} ({cfg.timezone})",
             "## Today's plan (today.json)\n" + self._today_section(local.date()),
+            *self._calendar_section(now),
             "## What you said and what was blocked today\n" + self._log_section(now),
             "## Events to judge now\n" + self._events_section(batch),
             "## Instructions\n"
@@ -116,6 +130,14 @@ class ContextBuilder:
             return f"(no plan available: {problem})"
         note = "" if plan.date == today else f"(warning: today.json is dated {plan.date}, not today)\n"
         return note + json.dumps(plan.model_dump(mode="json"), ensure_ascii=False, indent=1)
+
+    def _calendar_section(self, now: datetime) -> list[str]:
+        """Real calendar (selected calendars in Amadeus.app), today and tomorrow. Omitted if none configured."""
+        if self.calendar is None:
+            return []
+        from core.agenda import calendar_lines
+
+        return ["## Calendar (real, today and tomorrow)\n" + "\n".join(calendar_lines(self.calendar, now, self.config.tz))]
 
     def _log_section(self, now: datetime) -> str:
         gk = self.config.gatekeeper
@@ -136,6 +158,14 @@ class ContextBuilder:
 
     def _events_section(self, batch: EventBatch) -> str:
         lines = [json.dumps(e.to_dict(), ensure_ascii=False) for e in batch.events]
+        for e in batch.events:
+            if e.source == "lights_out":
+                n, of = e.payload.get("nudge"), e.payload.get("of", 3)
+                lines.append(
+                    f"Lights-out nudge {n} of {of}: it is {e.payload.get('local_time', 'late')} and Kimi is still "
+                    "at the computer; the screen dims after your line. Be brief (one short sentence), "
+                    "tsundere but caring, and tell Kimi to go to sleep now."
+                )
         if batch.has_user_speech:
             lines.append("Kimi is talking to you directly: answer them (this is a reply, not a reminder).")
         else:

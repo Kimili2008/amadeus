@@ -14,6 +14,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     let dimmer = Dimmer()
     let calendar = CalendarService()
     let hub = HubClient()
+    let call = CallController()   // AMA-23
 
     private var recording: HotkeyAction?
     private var recordMonitor: Any?
@@ -32,9 +33,13 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         buildMainMenu()
 
         companion = CompanionController()
-        companion.onChange = { [weak self] in self?.statePush() }
+        companion.onChange = { [weak self] in self?.statePush(); self?.call.presenceChanged() }
         companion.onPageCommand = { [weak self] cmd, body in self?.handlePageCommand(cmd, body) }
         companion.clickThrough = settings.startClickThrough
+        call.companion = companion
+        call.baseLevel = { [weak self] in self?.companion.window.level ?? .floating }
+        call.onChange = { [weak self] in self?.statePush() }
+        call.start()
         applyLevel()
 
         dimmer.onChange = { [weak self] in self?.applyLevel(); self?.statePush() }
@@ -84,7 +89,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     }
 
     // MARK: debug URL hooks (testing only; ignored unless `defaults write com.kimi.amadeus debugHooks -bool true`)
-    //   amadeus://menu | amadeus://probe | amadeus://perm | amadeus://miniProbe | amadeus://miniToggle | amadeus://<ui command>?on=1&level=40&section=2&seconds=60&unit=olv
+    //   amadeus://menu | amadeus://probe | amadeus://perm | amadeus://miniProbe | amadeus://miniToggle | amadeus://callSim | amadeus://callTest | amadeus://<ui command>?on=1&level=40&section=2&seconds=60&unit=olv
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "amadeus" { debugHook(url) }
@@ -115,6 +120,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
               if (L) window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
               setTimeout(function(){ window.dispatchEvent(new KeyboardEvent('keydown',{key:'m'})); }, L ? 1800 : 0); return 1; })()
             """, completionHandler: nil)
+        case "callSim": call.proactiveSuppressed(pageMini: false)   // as if the page held back an idle line
         case "perm": Log.info("debug: mic=\(Permissions.mic) ax=\(AXIsProcessTrusted()) cal=\(calendar.status) permissionsDone=\(settings.permissionsDone)")
         case "quit": break // use osascript quit
         default: command(cmd, body)
@@ -221,6 +227,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
             "recording": recording?.rawValue ?? NSNull(),
             "hotkeyError": hkErr ?? NSNull(),
             "calendar": calendar.json(),
+            "calls": call.json(),
             "perms": ["mic": Permissions.mic, "ax": Permissions.accessibility, "cal": calendar.status],
         ]
     }
@@ -246,7 +253,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         if cmd == "closeWindow" || cmd == "minimize" {
             for w in [settingsWin, permsWin].compactMap({ $0 }) where wv === w.webView {
                 if cmd == "minimize" { w.window.miniaturize(nil) } else {
-                    if w === settingsWin { cancelRecording() }
+                    if w === settingsWin { cancelRecording(); call.stopPreview() }
                     if w === permsWin { permsTimer?.invalidate(); if !settings.permissionsDone && Permissions.mic == "granted" { settings.permissionsDone = true; companion.show() } }
                     w.close()
                 }
@@ -311,6 +318,18 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         case "calRefresh": break
         case "calOpenSettings": Permissions.openPane("Privacy_Calendars")
         case "calToggle": if let id = body["id"] as? String { calendar.toggle(id) }
+        // AMA-23 calls
+        case "callsEnabled": settings.callsEnabled = flag(body, settings.callsEnabled); Log.info("calls enabled = \(settings.callsEnabled)")
+        case "callWhen":
+            if let w = body["which"] as? String { settings.setCallWhen(w, !settings.callWhen(w)); Log.info("calls: ring when \(w) = \(settings.callWhen(w))") }
+        case "callCooldown":
+            if let m = body["minutes"] as? NSNumber { settings.callCooldownMinutes = m.intValue; Log.info("calls: cooldown = \(settings.callCooldownMinutes) min") }
+        case "ringSet": if let id = body["id"] as? String { call.setRingtone(id) }
+        case "ringStep": call.stepRingtone(by: (body["by"] as? NSNumber)?.intValue ?? 1)
+        case "ringPreview": call.togglePreview()
+        case "ringChoose": call.chooseFile(above: settingsWin?.window)
+        case "ringReveal": call.revealFolder()
+        case "callTest": call.testCall()
         case "permissions": showPermissions()
         case "permMic": Permissions.requestMic { [weak self] in self?.statePush() }
         case "permAx": Permissions.requestAccessibility()
@@ -339,6 +358,8 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         case "mute":
             // {"on": true} = mute the mic, {"on": false} = unmute, no "on" = toggle
             if let on = body["on"] as? Bool { companion.setMic(!on) } else { companion.setMic(nil) }
+        case "proactiveSuppressed":   // AMA-23: the page held back an idle line because she is away
+            call.proactiveSuppressed(pageMini: body["mini"] as? Bool ?? false)
         default: break
         }
         statePush()

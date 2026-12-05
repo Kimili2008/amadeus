@@ -36,6 +36,14 @@ class CalendarConfig(_Strict):
     poll_interval_s: float = Field(60.0, gt=0)
     lead_times_min: list[int] = Field(default_factory=lambda: [10])
     stub_file: str | None = None
+    # AMA-20: "auto" = stub if stub_file is set, else the Amadeus.app snapshot if snapshot_file is set,
+    # else no calendar. "file" without snapshot_file uses DEFAULT_SNAPSHOT_FILE.
+    source: Literal["auto", "stub", "file"] = "auto"
+    snapshot_file: str | None = None
+    snapshot_max_age_s: float = Field(900.0, gt=0)  # older snapshot (app not running) = no events
+
+
+DEFAULT_SNAPSHOT_FILE = "~/Library/Application Support/Amadeus/calendar.json"
 
 
 class QuietHours(_Strict):
@@ -54,13 +62,18 @@ class QuietHours(_Strict):
         """True if local wall time `t` is inside the window (may cross midnight)."""
         if not self.enabled:
             return False
-        start, end = time.fromisoformat(self.start), time.fromisoformat(self.end)
-        t = t.replace(tzinfo=None)
-        if start == end:
-            return False
-        if start < end:
-            return start <= t < end
-        return t >= start or t < end
+        return in_window(self.start, self.end, t)
+
+
+def in_window(start_hhmm: str, end_hhmm: str, t: time) -> bool:
+    """True if wall time `t` is in [start, end); the window may cross midnight; start == end is empty."""
+    start, end = time.fromisoformat(start_hhmm), time.fromisoformat(end_hhmm)
+    t = t.replace(tzinfo=None)
+    if start == end:
+        return False
+    if start < end:
+        return start <= t < end
+    return t >= start or t < end
 
 
 class GatekeeperConfig(_Strict):
@@ -128,6 +141,17 @@ class OpenAITTSBackend(_Strict):
     api_key_env: str = "TTS_API_KEY"  # api backend only; the key stays in the environment
 
 
+class FishTTSBackend(_Strict):
+    """Fish Audio cloud TTS (OLV engine `fish_api_tts`), streamed for low latency."""
+
+    reference_id: str | None = None  # fish.audio voice model ID; null = keep OLV's value (no IDs in this repo)
+    model: str | None = None         # e.g. s2.1-pro-free; null = keep OLV's value
+    latency: Literal["normal", "balanced", "low"] = "balanced"
+    streaming: bool = True
+    base_url: str = "https://api.fish.audio"
+    api_key_env: str = "FISH_API_KEY"  # the key stays in the environment
+
+
 class EdgeTTSBackend(_Strict):
     voice: str = "ja-JP-NanamiNeural"
 
@@ -138,8 +162,92 @@ class TTSConfig(_Strict):
     local: OpenAITTSBackend = Field(
         default_factory=lambda: OpenAITTSBackend(base_url="http://127.0.0.1:8880/v1", voice="Neutral")
     )
-    api: OpenAITTSBackend = Field(default_factory=OpenAITTSBackend)
+    api: FishTTSBackend = Field(default_factory=FishTTSBackend)
     edge: EdgeTTSBackend = Field(default_factory=EdgeTTSBackend)
+
+
+class HubConfig(_Strict):
+    """Amadeus hub: SSE + small JSON API for the browser overlay (127.0.0.1 only)."""
+
+    enabled: bool = True
+    port: int = Field(12394, ge=0, le=65535)  # 0 = ephemeral (tests)
+    heartbeat_s: float = Field(15.0, gt=0)
+
+
+class HandsConfig(_Strict):
+    """amadeus-hands (Hammerspoon hs.httpserver) on this Mac."""
+
+    enabled: bool = True
+    url: str = "http://127.0.0.1:12396"
+    timeout_s: float = Field(1.0, gt=0)
+
+
+class LightsOutConfig(_Strict):
+    """Feature #11: late-night "go to bed" nudges (dim, dim more, CRT off), max 3 per night."""
+
+    enabled: bool = True
+    start: str = "01:00"
+    end: str = "07:00"  # quiet-for-the-night ends here and the overlay is cleared
+    interval_min: float = Field(20.0, gt=0)
+    levels: list[float] = Field(default_factory=lambda: [0.3, 0.55])  # dim after nudge 1 and 2
+    require_active: bool = True  # only nudge while the Mac is in use (IdleSource not "away")
+
+    @field_validator("start", "end")
+    @classmethod
+    def _hhmm(cls, value: str) -> str:
+        if not _HHMM.match(value):
+            raise ValueError(f"expected HH:MM, got {value!r}")
+        return value
+
+    @field_validator("levels")
+    @classmethod
+    def _levels(cls, value: list[float]) -> list[float]:
+        if len(value) != 2 or any(not 0.0 <= v <= 0.85 for v in value):
+            raise ValueError("lights_out.levels must be two numbers in 0..0.85")
+        return value
+
+    def contains(self, t: time) -> bool:
+        return in_window(self.start, self.end, t)
+
+
+class PhoneConfig(_Strict):
+    """Feature #8: calendar reminders ring in the browser; answering speaks the line."""
+
+    enabled: bool = True
+    ring_timeout_s: int = Field(45, ge=10, le=120)
+
+
+class StudyShortcuts(_Strict):
+    """Shortcut names the core may run. `bundled` is the one-click import shipped in the app
+    (input: study / sleep / off). The three legacy names are used only if bundled is empty
+    or that shortcut is not installed."""
+
+    bundled: str = "Amadeus Focus"
+    study: str = "Study Mode"
+    exit: str = "Exit Study Mode"
+    sleep: str = "Sleep Mode"
+
+
+class StudyConfig(_Strict):
+    """AMA-22 M1: study / sleep mode (bundled Shortcut + Gatekeeper Focus + window shrink)."""
+
+    enabled: bool = True
+    shortcuts: StudyShortcuts = Field(default_factory=StudyShortcuts)
+    shortcuts_bin: str = "/usr/bin/shortcuts"
+    timeout_s: float = Field(20.0, gt=0, le=120)       # then the whole process group is killed
+    kill_grace_s: float = Field(2.0, ge=0, le=10)       # SIGTERM -> SIGKILL delay
+    shrink_scale: float = Field(0.6, ge=0.5, le=1.0)    # window_self shrink when study mode starts
+    quiet_min: float = Field(10.0, ge=0)                # informational: Focus blocks proactive speech until exit
+    speak_failures: bool = True                         # say it aloud when a shortcut fails or times out
+
+
+class SearchConfig(_Strict):
+    """AMA-22 M1: web search prefetch for the conversation (GET /search?q= on the hub)."""
+
+    enabled: bool = True
+    timeout_s: float = Field(2.5, gt=0, le=10)   # DuckDuckGo request; the OLV bridge waits <= 3 s in total
+    max_results: int = Field(4, ge=1, le=8)
+    cache_ttl_s: float = Field(300.0, ge=0)
 
 
 class RunConfig(_Strict):
@@ -151,6 +259,8 @@ class PathsConfig(_Strict):
     today_file: str = "data/today.json"
     log_dir: str = "data/logs"
     audit_file: str = "data/audit/llm_usage.jsonl"
+    actions_audit_file: str = "data/audit/actions.jsonl"
+    state_dir: str = "data/state"  # small persisted runtime state (lights_out.json)
     persona_dir: str = "persona/kurisu"
 
 
@@ -167,6 +277,12 @@ class AmadeusConfig(_Strict):
     olv: OLVConfig = Field(default_factory=OLVConfig)
     run: RunConfig = Field(default_factory=RunConfig)
     tts: TTSConfig = Field(default_factory=TTSConfig)
+    hub: HubConfig = Field(default_factory=HubConfig)
+    hands: HandsConfig = Field(default_factory=HandsConfig)
+    lights_out: LightsOutConfig = Field(default_factory=LightsOutConfig)
+    phone: PhoneConfig = Field(default_factory=PhoneConfig)
+    study: StudyConfig = Field(default_factory=StudyConfig)
+    search: SearchConfig = Field(default_factory=SearchConfig)
     base_dir: Path = Field(default=REPO_ROOT, exclude=True)
 
     @field_validator("timezone")

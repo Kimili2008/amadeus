@@ -251,6 +251,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         guard isOLV(webView.url) else { return }
         applyIdleNow()
         refreshMicState()
+        setCallPresence(away: callAway)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
@@ -297,7 +298,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         guard o.host == "localhost" || o.host == "127.0.0.1" else { return }
         guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
         switch cmd {
-        case "clickThrough", "dim", "mute":
+        case "clickThrough", "dim", "mute", "proactiveSuppressed":
             onPageCommand?(cmd, body)
         case "mini":
             setMini(body["on"] as? Bool ?? false)
@@ -339,6 +340,37 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
             miniRects = []
         }
         updateMouse()
+        onChange?()   // AMA-23: mini counts as "away" for calls
+    }
+
+    // MARK: AMA-23 calls (page side: amadeus-ui/phone/amadeus-call-app.js)
+
+    private var callAway = false
+
+    /// away = hold back OLV's idle lines (the page also treats its own mini mode as away).
+    func setCallPresence(away: Bool) {
+        callAway = away
+        guard !showingPlaceholder else { return }
+        webView.evaluateJavaScript("window.__amdCallPresence && window.__amdCallPresence({away: \(away)})", completionHandler: nil)
+    }
+
+    /// Release the held idle line (or a fresh ai-speak-signal) so OLV generates and speaks it.
+    func callSpeak(fresh: Bool = false) {
+        webView.evaluateJavaScript("window.__amdCallSpeak ? window.__amdCallSpeak(\(fresh)) : 'no-script'") { r, e in
+            Log.info("calls: speak -> \(r as? String ?? "nil")\(e.map { " err=\($0.localizedDescription)" } ?? "")")
+        }
+    }
+
+    func callDrop() {
+        webView.evaluateJavaScript("window.__amdCallDrop && window.__amdCallDrop()", completionHandler: nil)
+    }
+
+    /// Leave mini mode the way the page's own restore button does.
+    func exitMini() {
+        webView.evaluateJavaScript("""
+        (function(){ var b = document.getElementById('amdph-restore');
+          if (b && document.body.classList.contains('amd-mini')) { b.click(); return 1; } return 0; })()
+        """, completionHandler: nil)
     }
 
     /// Is the cursor over something the page reported as interactive?

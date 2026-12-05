@@ -9,6 +9,8 @@ paths:
   today_file: data/today.json    # copy config/today.example.json here and edit
   log_dir: data/logs             # speech log: one JSONL file per local day
   audit_file: data/audit/llm_usage.jsonl
+  actions_audit_file: data/audit/actions.jsonl   # every action: accepted, clamped, dropped, delivered, failed
+  state_dir: data/state          # small persisted state (lights_out.json survives a restart)
   persona_dir: persona/kurisu
 
 debounce:
@@ -19,6 +21,9 @@ calendar:
   poll_interval_s: 60            # minute-level polling (plan section 3.1)
   lead_times_min: [10]           # remind this many minutes before an entry starts; set by Kimi
   stub_file: null                # optional JSON list of entries for the StubCalendar
+  source: auto                   # auto | stub | file (auto: stub_file if set, else snapshot_file if set)
+  snapshot_file: "~/Library/Application Support/Amadeus/calendar.json"   # written by Amadeus.app (selected calendars only)
+  snapshot_max_age_s: 900        # app refreshes every 60 s; an older snapshot is treated as empty
 
 gatekeeper:
   manual_dnd: false              # initial state at startup
@@ -69,19 +74,62 @@ olv:
 run:
   tick_s: 2                      # main loop period
 
+hub:                             # SSE + JSON API for the browser overlay (docs/jarvis-actions.md)
+  enabled: true
+  port: 12394                    # always bound to 127.0.0.1
+  heartbeat_s: 15
+
+hands:                           # amadeus-hands (Hammerspoon); if not running, actions log hands_unavailable
+  enabled: true
+  url: http://127.0.0.1:12396
+  timeout_s: 1
+
+lights_out:                      # feature #11: nudge Kimi to bed (docs/jarvis-actions.md)
+  enabled: true
+  start: "01:00"                 # set by Kimi; initial suggestion, not measured
+  end: "07:00"                   # set by Kimi; initial suggestion; quiet-for-the-night ends and the overlay clears
+  interval_min: 20               # set by Kimi; initial suggestion, not measured (minutes between nudges)
+  levels: [0.3, 0.55]            # set by Kimi; initial suggestion; dim level after nudge 1 and 2 (nudge 3 = CRT off)
+  require_active: true           # only nudge while the Mac is in use (idle source not "away")
+
+phone:                           # feature #8: calendar reminders ring in the browser first
+  enabled: true
+  ring_timeout_s: 45             # set by Kimi; initial suggestion, not measured (10..120)
+
+study:                           # AMA-22 M1: study / sleep mode (macapp/M1-DONE-WHEN.md)
+  enabled: true
+  shortcuts:                     # only these names may ever run (allowlist)
+    bundled: "Amadeus Focus"     # shipped in the app; one Add click; input study|sleep|off
+    study: "Study Mode"          # legacy fallback if the bundled shortcut is not installed
+    exit: "Exit Study Mode"
+    sleep: "Sleep Mode"
+  shortcuts_bin: /usr/bin/shortcuts
+  timeout_s: 20                  # then the shortcut's whole process group is killed and Kurisu says it failed
+  kill_grace_s: 2                # SIGTERM, then SIGKILL after this long
+  shrink_scale: 0.6              # companion window shrink when study mode starts (reset on exit)
+  quiet_min: 10                  # informational: Focus blocks proactive speech until "exit study"
+  speak_failures: true           # a failed / timed-out shortcut is said aloud (never a success claim)
+
+search:                          # AMA-22 M1: web search prefetch for the conversation (no second LLM call)
+  enabled: true
+  timeout_s: 2.5                 # DuckDuckGo HTML endpoint; the OLV bridge waits at most 3 s in total
+  max_results: 4
+  cache_ttl_s: 300               # same query within 5 min = cached
+
 tts:                             # which voice OLV uses; apply with `uv run amadeus tts use <backend>`
-  backend: local                 # local | api | edge
+  backend: api                   # local | api | edge
   olv_dir: ~/Developer/Open-LLM-VTuber
   local:                         # OpenAI-compatible server on this Mac (e.g. a Style-Bert-VITS2 wrapper)
     base_url: http://127.0.0.1:8880/v1
     model: null                  # null = keep the value already in OLV's conf.yaml
     voice: Neutral               # a style name your local server understands
     file_extension: null
-  api:                           # hosted OpenAI-compatible /v1/audio/speech, for low-spec machines
-    base_url: null               # e.g. https://api.openai.com/v1 or another compatible provider
-    model: null
-    voice: null                  # voice name or voice ID from your provider account
-    file_extension: mp3
-    api_key_env: TTS_API_KEY     # key read from this environment variable, never stored here
+  api:                           # Fish Audio cloud (OLV engine fish_api_tts), streamed; fastest first audio, no local RAM
+    reference_id: null           # fish.audio voice model ID; null = keep the one in OLV's conf.yaml
+    model: null                  # e.g. s2.1-pro-free; null = keep OLV's value
+    latency: balanced            # normal | balanced | low
+    streaming: true              # play the start of each sentence while the rest is generated
+    base_url: https://api.fish.audio
+    api_key_env: FISH_API_KEY    # key read from this environment variable, never stored here
   edge:                          # free Microsoft Edge voices, no local model
     voice: ja-JP-NanamiNeural

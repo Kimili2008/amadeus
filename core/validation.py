@@ -1,4 +1,4 @@
-"""Validate the model's JSON output: {"should_speak": bool, "message": str}.
+"""Validate the model's JSON output: {"should_speak": bool, "message": str, "actions"?: [...]}.
 
 On any failure the pipeline stays silent and logs it; there is no retry.
 """
@@ -9,8 +9,9 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, ValidationError
 
 
 class SpeechOutput(BaseModel):
@@ -18,6 +19,9 @@ class SpeechOutput(BaseModel):
 
     should_speak: StrictBool
     message: StrictStr
+    # Optional action requests; each item is checked (and dropped if bad) by core.actions,
+    # so a malformed action never silences an otherwise valid line.
+    actions: list[Any] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)

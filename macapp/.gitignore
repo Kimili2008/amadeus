@@ -3,3 +3,5 @@ build/
 # private, non-redistributable assets must never land in the repo (see README: AMADEUS_PRIVATE_ASSETS)
 Resources/ui/amadeus-logo.png
 *.bak*
+# AMA-23: copyrighted ringtones etc. live in a private folder, read at runtime, never committed
+private/

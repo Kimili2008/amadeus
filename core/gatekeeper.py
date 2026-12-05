@@ -4,18 +4,33 @@ Rules: manual DND, Focus/study mode, quiet hours, daily proactive cap and minimu
 interval. User speech is a reply, not a reminder: by default it bypasses these
 rules and does not count toward the cap (both configurable). Counts come from the
 speech log, so a restart still knows "already reminded twice today".
+
+Lights out (feature #11): the Gatekeeper also owns the per-night nudge count and the
+"quiet for the night" state (LightsOutLedger, persisted in data/state/lights_out.json).
+Lights-out batches bypass quiet hours, the minimum interval and the daily cap (and Focus
+mode), are blocked by manual DND, and are capped at 3 per night. After nudge 3 every
+proactive batch is blocked (Reason.QUIET_FOR_NIGHT) until the configured `end`; user
+speech is still answered.
 """
 
 from __future__ import annotations
 
+import json
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
+from pathlib import Path
+from typing import Any
 
 from core.clock import Clock
 from core.config import GatekeeperConfig
 from core.debounce import EventBatch
+from core.events import EventKind
 from core.speech_log import RecordKind, SpeechLog, SpeechRecord, counted_utterances
+
+LIGHTS_OUT_SOURCE = "lights_out"
+MAX_NUDGES = 3
 
 
 class Reason(StrEnum):
@@ -26,6 +41,108 @@ class Reason(StrEnum):
     QUIET_HOURS = "quiet_hours"
     DAILY_CAP = "daily_cap"
     MIN_INTERVAL = "min_interval"
+    LIGHTS_OUT = "lights_out"  # an allowed lights-out nudge (bypasses quiet hours / interval / cap)
+    LIGHTS_OUT_CAP = "lights_out_cap"  # nudge not claimed for this night (cap of 3, stale event)
+    QUIET_FOR_NIGHT = "quiet_for_night"  # nudge 3 happened: proactive speech blocked until lights_out.end
+
+
+class LightsOutLedger:
+    """Per-night lights-out state, persisted as one small JSON file.
+
+    {"night": "YYYY-MM-DD", "count": 0..3, "last_at": iso, "end_at": iso,
+     "quiet_until": iso | null, "cleared": bool}. Only the current night is kept.
+    A missing or corrupt file means "nothing happened yet".
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._data: dict[str, Any] = self._load()
+
+    def _load(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                for key in ("last_at", "end_at", "quiet_until", "snooze_until"):
+                    if data.get(key):
+                        datetime.fromisoformat(data[key])
+                return data
+        except (OSError, ValueError, TypeError):
+            pass
+        return {}
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(self._data, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
+
+    @staticmethod
+    def _dt(value: Any) -> datetime | None:
+        return datetime.fromisoformat(value) if isinstance(value, str) and value else None
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._data)
+
+    def count(self, night: str) -> int:
+        with self._lock:
+            return int(self._data.get("count", 0)) if self._data.get("night") == night else 0
+
+    def last_at(self, night: str) -> datetime | None:
+        with self._lock:
+            return self._dt(self._data.get("last_at")) if self._data.get("night") == night else None
+
+    def claimed(self, night: Any, nudge: Any) -> bool:
+        with self._lock:
+            return (
+                isinstance(nudge, int) and self._data.get("night") == night
+                and 1 <= nudge <= int(self._data.get("count", 0))
+            )  # fmt: skip
+
+    def claim(self, night: str, now: datetime, end_at: datetime) -> int | None:
+        """Reserve the next nudge number for `night` (1..3), or None if the cap is reached."""
+        with self._lock:
+            if self._data.get("night") != night:
+                self._data = {"night": night, "count": 0, "last_at": None, "end_at": end_at.isoformat(),
+                              "quiet_until": None, "cleared": False,
+                              "snooze_until": self._data.get("snooze_until")}  # fmt: skip
+            n = int(self._data.get("count", 0))
+            if n >= MAX_NUDGES:
+                return None
+            n += 1
+            self._data.update(count=n, last_at=now.isoformat(), cleared=False)
+            if n >= MAX_NUDGES:
+                self._data["quiet_until"] = self._data.get("end_at") or end_at.isoformat()
+            self._save()
+            return n
+
+    def quiet(self, now: datetime) -> bool:
+        with self._lock:
+            until = self._dt(self._data.get("quiet_until"))
+        return until is not None and now < until
+
+    def clear_due(self, now: datetime) -> bool:
+        """True once the night that had nudges has reached `end` and clear_overlay was not sent yet."""
+        with self._lock:
+            end_at = self._dt(self._data.get("end_at"))
+            return bool(self._data.get("count")) and not self._data.get("cleared") and end_at is not None and now >= end_at
+
+    def mark_cleared(self) -> None:
+        with self._lock:
+            self._data["cleared"] = True
+            self._save()
+
+    def snooze(self, until: datetime) -> None:
+        """Suppress lights-out nudges until `until` (Kimi said "lights back on"). Persisted."""
+        with self._lock:
+            self._data["snooze_until"] = until.isoformat()
+            self._save()
+
+    def snoozed(self, now: datetime) -> bool:
+        with self._lock:
+            until = self._dt(self._data.get("snooze_until"))
+        return until is not None and now < until
 
 
 @dataclass(frozen=True)
@@ -55,10 +172,25 @@ class Gatekeeper:
     log: SpeechLog
     clock: Clock
     state: DndState = field(default_factory=DndState)
+    lights_out: LightsOutLedger | None = None  # None = lights-out feature not wired
 
     @classmethod
-    def from_config(cls, config: GatekeeperConfig, log: SpeechLog, clock: Clock) -> Gatekeeper:
-        return cls(config, log, clock, DndState(config.manual_dnd, config.focus_mode))
+    def from_config(
+        cls, config: GatekeeperConfig, log: SpeechLog, clock: Clock, lights_out: LightsOutLedger | None = None
+    ) -> Gatekeeper:
+        return cls(config, log, clock, DndState(config.manual_dnd, config.focus_mode), lights_out)
+
+    # --- lights out -------------------------------------------------------------------
+
+    def claim_lights_out(self, night: str, end_at: datetime) -> int | None:
+        """Reserve the next nudge (1..3) for `night`. None if DND is on, the cap is reached,
+        or the ledger is not wired. Nudge 3 starts "quiet for the night" until `end_at`."""
+        if self.state.manual_dnd or self.lights_out is None:
+            return None
+        return self.lights_out.claim(night, self.clock.now(), end_at)
+
+    def quiet_for_night(self, now: datetime | None = None) -> bool:
+        return self.lights_out is not None and self.lights_out.quiet(now or self.clock.now())
 
     def counted_today(self, now: datetime | None = None) -> list[SpeechRecord]:
         now = now or self.clock.now()
@@ -85,7 +217,23 @@ class Gatekeeper:
         if not proactive and cfg.user_speech_bypasses_rules:
             return Decision(True, (Reason.USER_SPEECH,), False, spoken, cfg.daily_proactive_cap)
 
+        nudges = lights_out_events(batch)
+        if nudges and proactive:
+            blocked: list[Reason] = []
+            if self.state.manual_dnd:
+                blocked.append(Reason.MANUAL_DND)
+            if not all(
+                self.lights_out is not None and self.lights_out.claimed(e.payload.get("night"), e.payload.get("nudge"))
+                for e in nudges
+            ):
+                blocked.append(Reason.LIGHTS_OUT_CAP)
+            if blocked:
+                return Decision(False, tuple(blocked), True, spoken, cfg.daily_proactive_cap)
+            return Decision(True, (Reason.LIGHTS_OUT,), True, spoken, cfg.daily_proactive_cap)
+
         reasons: list[Reason] = []
+        if proactive and self.quiet_for_night(now):
+            reasons.append(Reason.QUIET_FOR_NIGHT)
         if self.state.manual_dnd:
             reasons.append(Reason.MANUAL_DND)
         if self.state.focus_mode:
@@ -120,6 +268,10 @@ class Gatekeeper:
                 )
             )
         return decision
+
+
+def lights_out_events(batch: EventBatch) -> list[Any]:
+    return [e for e in batch.events if e.kind is EventKind.SYSTEM and e.source == LIGHTS_OUT_SOURCE]
 
 
 def _summarize(batch: EventBatch) -> str:

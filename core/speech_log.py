@@ -25,6 +25,8 @@ class RecordKind(StrEnum):
     LLM_ERROR = "llm_error"
     USER_SAID = "user_said"
     SINK_ERROR = "sink_error"  # approved line that could not be delivered (not counted as spoken)
+    RINGING = "ringing"  # line held for a phone call; SPOKE follows on answer (only that one counts)
+    MISSED_CALL = "missed_call"  # phone call not answered in time (message kept, not counted)
 
 
 class SpeechRecord(BaseModel):

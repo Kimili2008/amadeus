@@ -7,7 +7,6 @@
   const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.amadeus;
   const inApp = !!handler;
   if (inApp) document.documentElement.classList.add("inapp");
-
   // Public builds ship without amadeus-logo.png: swap a failed logo <img> for a CSS text wordmark.
   window.AM_logoFallback = function (img) {
     const w = document.createElement("span");
@@ -123,6 +122,15 @@
           { time: "19:00", end: "20:00", title: "Call home", cal: "Personal", allDay: false },
         ],
       },
+      calls: { // AMA-23
+        enabled: true, when: { hidden: true, mini: true, locked: true }, cooldownMin: 10, ringSeconds: 37,
+        ringtone: "gate-of-steiner.mp3", previewing: AM.param("preview") === "1", phase: "idle", deferred: false, lastRing: "23:41",
+        dir: "~/Developer/amadeus-app/private/ringtones", dirOk: true,
+        ringtones: [
+          { id: "beginning-of-fight.mp3", name: "beginning-of-fight.mp3", dur: "0:37" },
+          { id: "gate-of-steiner.mp3", name: "gate-of-steiner.mp3", dur: "0:38" },
+        ],
+      },
       perms: { mic: AM.param("mic") || "granted", ax: AM.param("ax") || "needed", cal: AM.param("cal") || "notDetermined" },
     };
   };
@@ -144,6 +152,12 @@
       case "hotkeyCancel": s.recording = null; break;
       case "hotkeyClear": s.hotkeys[msg.action] = { keys: [], short: "" }; break;
       case "calToggle": { const c = s.calendar.calendars.find((x) => x.id === msg.id); if (c) c.on = !c.on; break; }
+      case "callsEnabled": s.calls.enabled = !s.calls.enabled; break;
+      case "callWhen": s.calls.when[msg.which] = !s.calls.when[msg.which]; break;
+      case "callCooldown": s.calls.cooldownMin = msg.minutes; break;
+      case "ringSet": s.calls.ringtone = msg.id; break;
+      case "ringStep": { const t = s.calls.ringtones, i = t.findIndex((x) => x.id === s.calls.ringtone); s.calls.ringtone = t[(i + msg.by + t.length) % t.length].id; break; }
+      case "ringPreview": s.calls.previewing = !s.calls.previewing; break;
       default: return;
     }
     window.amadeusUpdate(s);

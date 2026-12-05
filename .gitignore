@@ -239,3 +239,9 @@ token.env
 
 # Amadeus runtime data (today.json, speech logs, LLM usage audit) lives outside git
 data/
+
+# Local edit backups and macOS files
+*.bak
+*.bak-*
+*.orig*
+.DS_Store

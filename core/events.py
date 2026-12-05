@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import sys
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -58,17 +59,25 @@ class CalendarEntry:
     start: datetime
     end: datetime | None = None
     location: str | None = None
+    all_day: bool = False
+    calendar: str | None = None
 
     def __post_init__(self) -> None:
         require_aware(self.start)
         if self.end is not None:
             require_aware(self.end)
 
+    def overlaps(self, start: datetime, end: datetime) -> bool:
+        stop = self.end if self.end is not None and self.end > self.start else self.start
+        return self.start < end and (stop > start or self.start >= start)
+
 
 class CalendarSource(Protocol):
     """Anything that can list calendar entries starting within a horizon."""
 
     def upcoming(self, now: datetime, horizon: timedelta) -> list[CalendarEntry]: ...
+
+    def between(self, start: datetime, end: datetime, *, now: datetime | None = None) -> list[CalendarEntry]: ...
 
 
 class StubCalendar:
@@ -101,6 +110,108 @@ class StubCalendar:
     def upcoming(self, now: datetime, horizon: timedelta) -> list[CalendarEntry]:
         found = [e for e in self._entries if now <= e.start <= now + horizon]
         return sorted(found, key=lambda e: e.start)
+
+    def between(self, start: datetime, end: datetime, *, now: datetime | None = None) -> list[CalendarEntry]:
+        return sorted((e for e in self._entries if e.overlaps(start, end)), key=lambda e: e.start)
+
+
+class FileCalendar:
+    """Read-only view of the snapshot Amadeus.app exports from EventKit (AMA-20).
+
+    The app writes only the calendars Kimi ticked, so the core needs no calendar
+    permission. Format (see CAL-REPORT.md): {"version": 1, "generated_at": iso,
+    "status": "granted"|"denied"|"notDetermined"|..., "calendars": [{id,title,on}],
+    "events": [{id,title,start,end,all_day,date?,location?,calendar,calendar_id}]}.
+
+    A missing, corrupt, not-granted or stale (older than ``max_age_s``) snapshot means
+    no events; each distinct problem is logged once. The file is re-parsed only when
+    its mtime/size changes.
+    """
+
+    def __init__(self, path: str | Path, *, max_age_s: float = 900.0, warn: Any = None) -> None:
+        self.path = Path(path).expanduser()
+        self.max_age = timedelta(seconds=max_age_s)
+        self._warn = warn if warn is not None else (lambda msg: print(f"warning: {msg}", file=sys.stderr))
+        self._sig: tuple[float, int] | None = None
+        self._entries: list[CalendarEntry] = []
+        self._generated: datetime | None = None
+        self.problem: str | None = "not loaded"
+        self._logged: set[str] = set()
+
+    def _note(self, problem: str | None) -> None:
+        self.problem = problem
+        if problem and problem not in self._logged:
+            self._logged.add(problem)
+            self._warn(f"calendar snapshot {self.path}: {problem}")
+
+    def _load(self) -> None:
+        try:
+            st = self.path.stat()
+        except OSError:
+            self._sig, self._entries, self._generated = None, [], None
+            self._note("missing (is Amadeus.app running with calendar access?)")
+            return
+        sig = (st.st_mtime, st.st_size)
+        if sig == self._sig:
+            return
+        self._sig = sig
+        try:
+            self._entries, self._generated, status = parse_snapshot(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            self._entries, self._generated = [], None
+            self._note(f"unreadable ({type(exc).__name__})")
+            return
+        if status != "granted":
+            self._entries = []
+        self._note(None if status == "granted" else f"calendar access is {status!r} in Amadeus.app")
+
+    def entries(self, now: datetime) -> list[CalendarEntry]:
+        """All entries in the snapshot, or [] if it is unusable at `now`."""
+        self._load()
+        if not self._entries or self._generated is None:
+            return []
+        if now - self._generated > self.max_age:
+            self._note(f"stale (generated {self._generated.isoformat()})")
+            return []
+        if self.problem and self.problem.startswith("stale"):
+            self.problem = None
+        return self._entries
+
+    def upcoming(self, now: datetime, horizon: timedelta) -> list[CalendarEntry]:
+        # All-day entries never get a "starts in 10 minutes" reminder.
+        found = [e for e in self.entries(now) if not e.all_day and now <= e.start <= now + horizon]
+        return sorted(found, key=lambda e: e.start)
+
+    def between(self, start: datetime, end: datetime, *, now: datetime | None = None) -> list[CalendarEntry]:
+        found = [e for e in self.entries(now or start) if e.overlaps(start, end)]
+        return sorted(found, key=lambda e: (not e.all_day, e.start))
+
+
+def parse_snapshot(text: str) -> tuple[list[CalendarEntry], datetime | None, str]:
+    """Snapshot JSON -> (entries, generated_at, status). Bad single events are skipped."""
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("snapshot must be an object")
+    generated = datetime.fromisoformat(data["generated_at"]) if data.get("generated_at") else None
+    if generated is not None:
+        require_aware(generated)
+    status = str(data.get("status", "unknown"))
+    entries: list[CalendarEntry] = []
+    for item in data.get("events") or []:
+        try:
+            start = datetime.fromisoformat(item["start"])
+            end = datetime.fromisoformat(item["end"]) if item.get("end") else None
+            entries.append(
+                CalendarEntry(
+                    id=str(item.get("id") or f"{item['title']}@{item['start']}"),
+                    title=str(item.get("title") or "(no title)"),
+                    start=start, end=end, location=item.get("location") or None,
+                    all_day=bool(item.get("all_day", False)), calendar=item.get("calendar") or None,
+                )
+            )  # fmt: skip
+        except (KeyError, TypeError, ValueError):
+            continue
+    return entries, generated, status
 
 
 class CalendarPoller:

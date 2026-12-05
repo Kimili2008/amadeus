@@ -67,7 +67,7 @@ core/                 Python package (installed as `amadeus`)
   cli.py              `amadeus run | simulate | check-config | render-persona | tts use`
   mac_sources.py      macOS activity sources: front app / window title, idle time
   olv_sink.py         OutputSink that speaks through OLV via the Amadeus bridge
-  tts_switch.py       rewrites OLV's tts_config for the local | api | edge backend
+  tts_switch.py       rewrites OLV's tts_config for the local | api (Fish Audio) | edge backend
   llm/                base protocol, FakeLLM, factory, usage audit, providers/
 integrations/olv/     OLV bridge (amadeus_bridge.py) and launcher (run_server_amadeus.py)
 config/               amadeus.yaml, llm.yaml, today.example.json
@@ -91,7 +91,7 @@ uv run amadeus check-config  # validate config, persona and LLM settings
 uv run amadeus simulate --events examples/events-demo.json   # dry run with FakeLLM
 uv run amadeus render-persona                                # regenerate olv_persona_prompt.txt
 uv run amadeus run --console --llm fake                      # live loop without OLV or an API key
-uv run amadeus tts use edge                                  # switch OLV's TTS backend (local | api | edge)
+uv run amadeus tts use api                                   # switch OLV's TTS backend (local | api = Fish Audio | edge)
 ```
 
 `python -m core ...` works as well as the `amadeus` script.

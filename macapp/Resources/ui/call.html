@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Amadeus — incoming call</title>
+<link rel="stylesheet" href="b.css">
+<style>
+  /* AMA-23 incoming-call phone (B "Phone LCD" look, red lacquer body). Window 360x640; outside the app
+     (headless screenshots) a dark binary backdrop is drawn around it. */
+  body.call { width: 100vw; height: 100vh; }
+  .backdrop.bin { background:
+      radial-gradient(520px 420px at 50% 42%, rgba(194,85,29,.16), transparent 70%),
+      radial-gradient(900px 700px at 50% 40%, #151214, #070607 75%); overflow: hidden; }
+  .binary { position: absolute; inset: 0; font: 11px/15px var(--b612); color: rgba(255,140,40,.10); letter-spacing: .3em;
+    white-space: pre; overflow: hidden; pointer-events: none; }
+  html.inapp .binary { display: none; }
+
+  .shell.red { width: 360px; height: 640px; border-radius: 16px; padding: 10px 12px;
+    background: linear-gradient(180deg, #c9302a 0%, #9f1d18 48%, #7c130f 100%); border: 1px solid #3a0705;
+    box-shadow: inset 0 1px 0 rgba(255,210,200,.35), inset 0 -2px 0 rgba(0,0,0,.45), inset 2px 0 0 rgba(255,255,255,.06), 0 30px 80px rgba(0,0,0,.7); }
+  html.inapp .shell.red { box-shadow: inset 0 1px 0 rgba(255,210,200,.35), inset 0 -2px 0 rgba(0,0,0,.45), inset 2px 0 0 rgba(255,255,255,.06); }
+  .shell.red::before { /* glossy edge */
+    content: ""; position: absolute; left: 6px; right: 6px; top: 4px; height: 40%; border-radius: 12px 12px 40% 40%;
+    background: linear-gradient(180deg, rgba(255,255,255,.10), transparent); pointer-events: none; }
+  .shell.red .engr { color: #f1b4a8; opacity: .75; text-shadow: 0 1px 0 rgba(0,0,0,.5); }
+  .shell.red .topstrip .grill { background: repeating-linear-gradient(90deg, #3a0705 0 2px, transparent 2px 4px); }
+  .shell.red .bezel { border-radius: 4px; }
+  .led { width: 8px; height: 8px; border-radius: 50%; background: #3a0705; box-shadow: inset 0 0 0 1px rgba(0,0,0,.5); flex-shrink: 0; }
+  .ringing .led { background: #ffcf6a; box-shadow: 0 0 8px #ffb43c, 0 0 2px #fff; animation: blink .5s steps(2) infinite; }
+  .missed .led { background: var(--err); box-shadow: 0 0 6px var(--err); animation: blink 1.6s steps(2) infinite; }
+
+  .lcd.cl { height: 534px; display: flex; flex-direction: column; overflow: hidden; }
+  .face { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 18px 18px 0; position: relative; }
+  .scan { position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(180deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; }
+  .logo { position: relative; width: 232px; height: 150px; display: flex; align-items: center; justify-content: center; margin-top: 6px; }
+  .logo img { width: 220px; filter: drop-shadow(0 0 10px rgba(255,120,0,.45)); }
+  .ringing .logo img { animation: flick 3.2s infinite; }
+  .missed .logo img, .missed .logo .wordmark { filter: grayscale(.85) brightness(.55) drop-shadow(0 0 4px rgba(255,120,0,.15)); }
+  @keyframes flick { 0%, 92%, 100% { opacity: 1; } 93% { opacity: .55; } 95% { opacity: 1; } 96% { opacity: .7; } }
+  .wordmark { display: inline-block; font: 400 30px/1 var(--b612); letter-spacing: .18em; text-transform: uppercase; color: var(--lcd);
+    text-shadow: 0 0 6px rgba(255,120,0,.55); padding: 14px 14px; border: 1px solid var(--lcd-dim); white-space: nowrap; }
+  /* ring waves behind the logo */
+  .waves { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+  .waves i { position: absolute; left: -90px; top: -90px; width: 180px; height: 180px; border-radius: 50%; border: 1px solid rgba(255,180,60,.55);
+    opacity: 0; }
+  .ringing .waves i { animation: wave 2.4s cubic-bezier(.2,.6,.3,1) infinite; }
+  .ringing .waves i:nth-child(2) { animation-delay: .8s; } .ringing .waves i:nth-child(3) { animation-delay: 1.6s; }
+  @keyframes wave { 0% { transform: scale(.55); opacity: .7; } 100% { transform: scale(1.45); opacity: 0; } }
+
+  .from { margin-top: 14px; font: 22px/30px var(--dot); letter-spacing: .02em; }
+  .who { font: 12px/18px var(--dot); color: var(--lcd-dim); text-shadow: none; letter-spacing: .14em; }
+  .meta { display: flex; align-items: center; gap: 10px; margin-top: 14px; font: 12px/18px var(--dot); color: var(--lcd-dim); text-shadow: none; letter-spacing: .12em; }
+  .meta .seg { font: 15px/18px var(--seg); color: var(--lcd); text-shadow: var(--glowtxt); letter-spacing: .04em; }
+  .meta .blk { color: var(--lcd); text-shadow: var(--glowtxt); }
+  .ringing .meta .blk { animation: blink 1s steps(2) infinite; }
+  .bar { display: flex; gap: 2px; margin-top: 8px; }
+  .bar i { width: 5px; height: 8px; background: var(--lcd); box-shadow: 0 0 4px rgba(255,180,60,.5); }
+  .bar i.o { background: var(--lcd-ghost); box-shadow: none; }
+
+  .pill { margin-top: 22px; display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 26px; border-radius: 20px; cursor: pointer;
+    border: 2px solid #ff9a2e; background: linear-gradient(180deg, rgba(255,150,40,.20), rgba(120,40,0,.25));
+    box-shadow: 0 0 0 1px #000 inset, 0 0 12px rgba(255,140,30,.55), inset 0 0 10px rgba(255,140,30,.35);
+    font: 700 18px/1 var(--b612); letter-spacing: .14em; color: #ffd28a; text-shadow: 0 0 6px rgba(255,140,30,.9); }
+  .pill svg { width: 16px; height: 16px; }
+  .ringing .pill { animation: pulse 1.2s ease-in-out infinite; }
+  .pill:hover { background: linear-gradient(180deg, rgba(255,170,60,.35), rgba(140,50,0,.35)); }
+  .pill:active { transform: translateY(1px); }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 1px #000 inset, 0 0 22px rgba(255,150,40,.95), inset 0 0 14px rgba(255,150,40,.5); } }
+  .decl { margin-top: 12px; font: 12px/18px var(--dot); color: var(--lcd-dim); text-shadow: none; letter-spacing: .2em; cursor: pointer; }
+  .decl:hover { color: var(--err); }
+  .note { margin-top: auto; padding: 8px 0 10px; font: 11px/16px var(--dot); color: var(--lcd-dim); text-shadow: none; text-align: center; letter-spacing: .06em; }
+
+  .missed .big { margin-top: 14px; font: 22px/26px var(--seg); letter-spacing: .06em; color: var(--err); text-shadow: 0 0 6px rgba(255,90,60,.6); font-family: "DSEG14", monospace; }
+  .missed .pill { border-color: var(--lcd-dim); color: var(--lcd); box-shadow: 0 0 0 1px #000 inset; text-shadow: var(--glowtxt); background: transparent; height: 34px; font-size: 15px; margin-top: 18px; }
+  .missed .pill:hover { border-color: var(--lcd); }
+  .connected .meta .blk { color: var(--lcd); }
+
+  .softkeys > span:first-child:hover { color: var(--err); }
+  .keys .pk.dec { background: linear-gradient(180deg, #5a1a14, #3a0e0a); color: #ffb0a0; border-color: #1a0503; }
+  .keys .pk.ok svg { width: 18px; height: 18px; }
+  .shell.red .pk { background: linear-gradient(180deg, #6a1712, #4a0f0b); border-color: #250605; color: #f7d6cc; box-shadow: inset 0 1px 0 rgba(255,200,190,.22), 0 2px 0 #2a0604; }
+  .shell.red .pk.ok { background: radial-gradient(circle at 40% 35%, #ffc067, #e8892a 55%, #8a4310); box-shadow: 0 0 0 4px #6a1712, 0 0 0 5px #2a0604, inset 0 1px 0 rgba(255,255,255,.3); color: #2a0e02; }
+  .ringing .pk.ok { animation: okglow 1.2s ease-in-out infinite; }
+  @keyframes okglow { 50% { box-shadow: 0 0 0 4px #6a1712, 0 0 0 5px #2a0604, 0 0 18px 6px rgba(255,170,60,.65), inset 0 1px 0 rgba(255,255,255,.3); } }
+</style>
+<script src="bridge.js"></script>
+</head>
+<body class="call" data-page="call">
+<div class="backdrop bin">
+  <div class="binary" id="binary"></div>
+  <div class="shell red" id="phone">
+    <div class="topstrip">
+      <span class="led"></span>
+      <span class="grill"></span>
+      <span class="engr">AM-06 &middot; VOICE</span>
+    </div>
+    <div class="bezel"><div class="lcd cl">
+      <div class="lcd-status" id="status"></div>
+      <div class="titlebar inv">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3.6 1.5l2.2 2.6-1.3 1.8c.9 2 2.6 3.7 4.6 4.6l1.8-1.3 2.6 2.2-1.2 2.1C7.7 13.8 2.2 8.3 1.5 3z"/></svg>
+        <span id="ttl"></span><span class="r" id="ttlR">1/1</span></div>
+      <div class="face" id="face"></div>
+      <div class="softkeys"><span id="skL"></span><span><span class="mid" id="skM"></span></span><span id="skR"></span></div>
+    </div></div>
+    <div class="keys">
+      <span class="pk dec" id="pkL"></span><span class="sp"></span>
+      <span class="pk ok" id="pkOk" title="Answer"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M3.6 1.5l2.2 2.6-1.3 1.8c.9 2 2.6 3.7 4.6 4.6l1.8-1.3 2.6 2.2-1.2 2.1C7.7 13.8 2.2 8.3 1.5 3z"/></svg></span>
+      <span class="sp"></span><span class="pk" id="pkR"></span>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const E = AM.esc;
+  const PHONE_SVG = '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M3.6 1.5l2.2 2.6-1.3 1.8c.9 2 2.6 3.7 4.6 4.6l1.8-1.3 2.6 2.2-1.2 2.1C7.7 13.8 2.2 8.3 1.5 3z"/></svg>';
+  const JP = { incoming: "\u7740\u4fe1", missed: "\u4e0d\u5728\u7740\u4fe1", talk: "\u901a\u8a71", kurisu: "\u7267\u702c\u7d05\u8389\u6816" };
+  let call = null, tick = 0;
+
+  // demo (browser / headless screenshots): ?phase=ringing|missed|connected&t=12
+  function demoCall() {
+    const ph = AM.param("phase") || "ringing", t = parseInt(AM.param("t") || "12", 10);
+    return { phase: ph, caller: "Kurisu", callerFull: "Makise Kurisu", startedAt: Date.now() - t * 1000, ringSeconds: 37,
+      missedAt: "23:41", silenced: AM.param("silenced") === "1", cooldownMin: 10, reason: AM.param("reason") || "hidden", dismissIn: 20 };
+  }
+  function logo() {
+    return `<img src="amadeus-logo.png" alt="Amadeus" onerror="this.outerHTML='<span class=&quot;wordmark&quot;>Amadeus</span>'">`;
+  }
+  function mmss(s) { s = Math.max(0, Math.floor(s)); return AM.pad2(Math.floor(s / 60)) + ":" + AM.pad2(s % 60); }
+  const REASON = { hidden: "SHE IS TUCKED AWAY", mini: "MINI MODE", locked: "WHILE YOU WERE AWAY", test: "TEST CALL" };
+
+  function render() {
+    if (!call) return;
+    const p = call.phase;
+    document.body.className = "call " + p;
+    $("#phone").className = "shell red " + p;
+    const elapsed = (Date.now() - (call.startedAt || Date.now())) / 1000;
+    $("#status").innerHTML = `<span class="sig"><i></i><i></i><i></i><i></i></span><span class="d">${p === "missed" ? "MISSED" : p === "connected" ? "LINE OPEN" : "INCOMING"}</span><span class="clk">${AM.clock()}</span><span class="bat"><i></i><i></i><i></i></span>`;
+    let h = `<div class="scan"></div><div class="logo"><div class="waves"><i></i><i></i><i></i></div>${logo()}</div>`;
+    if (p === "missed") {
+      $("#ttl").textContent = JP.missed + " MISSED CALL";
+      h += `<div class="big" aria-label="MISSED CALL">MISSED!CALL</div>` + /* "!" = full-width blank in DSEG */
+        `<div class="from" style="margin-top:8px">${E(call.caller)} called.</div>` +
+        `<div class="who">${E(String(call.callerFull || "").toUpperCase())} &middot; ${JP.kurisu}</div>` +
+        `<div class="meta"><span>AT</span><span class="seg">${E(call.missedAt || AM.clock())}</span><span>&middot; RANG</span><span class="seg">${mmss(call.ringSeconds || 37)}</span></div>` +
+        `<span class="pill" data-btn="callback">${PHONE_SVG}CALL BACK</span>` +
+        `<span class="decl" data-btn="dismiss">DISMISS</span>` +
+        `<div class="note">She will not ring again for ${E(call.cooldownMin || 10)} min.<br>This card closes by itself.</div>`;
+      setKeys("DISMISS", "CALL BACK", "", "DISMISS", "");
+    } else if (p === "connected") {
+      $("#ttl").textContent = JP.talk + " CONNECTED";
+      h += `<div class="from">${E(call.caller)}</div><div class="who">${E(String(call.callerFull || "").toUpperCase())} &middot; ${JP.kurisu}</div>` +
+        `<div class="meta"><span class="blk">&#9679; CONNECTED</span><span class="seg">00:00</span></div>`;
+      setKeys("", "", "", "", "");
+    } else {
+      $("#ttl").textContent = JP.incoming + " INCOMING CALL";
+      const left = Math.max(0, (call.ringSeconds || 37) - elapsed), n = 20, on = Math.round(n * left / (call.ringSeconds || 37));
+      h += `<div class="from">Call from ${E(call.caller)}.</div>` +
+        `<div class="who">${E(String(call.callerFull || "").toUpperCase())} &middot; ${JP.kurisu}</div>` +
+        `<div class="meta"><span class="blk">${call.silenced ? "&#9679; SILENT" : "&#9679; RINGING"}</span><span class="seg">${mmss(elapsed)}</span></div>` +
+        `<div class="bar">${Array.from({ length: n }, (_, i) => `<i class="${i < on ? "" : "o"}"></i>`).join("")}</div>` +
+        `<span class="pill" data-btn="answer">CONNECT</span>` +
+        `<span class="decl" data-btn="decline">DECLINE</span>` +
+        `<div class="note">${E(REASON[call.reason] || "")}<br>She stays hidden until you answer.</div>`;
+      setKeys("DECLINE", "ANSWER", call.silenced ? "" : "SILENCE", "DECLINE", call.silenced ? "" : "SILENCE");
+    }
+    $("#face").innerHTML = h;
+  }
+  function setKeys(l, m, r, pl, pr) {
+    $("#skL").textContent = l; $("#skM").textContent = m; $("#skM").style.display = m ? "" : "none"; $("#skR").textContent = r;
+    $("#pkL").textContent = pl; $("#pkL").style.visibility = pl ? "" : "hidden";
+    $("#pkR").textContent = pr; $("#pkR").style.visibility = pr ? "" : "hidden";
+  }
+  // light update while ringing (timer + bar) without rebuilding the logo/animations
+  function tickUpdate() {
+    if (!call || call.phase !== "ringing") return;
+    const elapsed = (Date.now() - call.startedAt) / 1000;
+    const seg = document.querySelector(".meta .seg"); if (seg) seg.textContent = mmss(elapsed);
+    const left = Math.max(0, (call.ringSeconds || 37) - elapsed), bars = document.querySelectorAll(".bar i");
+    const on = Math.round(bars.length * left / (call.ringSeconds || 37));
+    bars.forEach((b, i) => b.classList.toggle("o", i >= on));
+  }
+
+  function act(a) {
+    if (!call) return;
+    const p = call.phase;
+    if (a === "answer" || a === "callback") { if (p === "ringing" || p === "missed") { call.phase = "connected"; render(); AM.send(a); } }
+    else if (a === "decline" && p === "ringing") AM.send("decline");
+    else if (a === "dismiss" && p === "missed") AM.send("dismiss");
+    else if (a === "silence" && p === "ringing" && !call.silenced) { call.silenced = true; render(); AM.send("silence"); }
+  }
+  const L = () => (call && call.phase === "missed" ? "dismiss" : "decline");
+  const M = () => (call && call.phase === "missed" ? "callback" : "answer");
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-btn]"); if (b) { act(b.dataset.btn); return; }
+    // missed card: a click anywhere else on the screen dismisses it
+    if (call && call.phase === "missed" && e.target.closest(".face")) act("dismiss");
+  });
+  $("#skL").addEventListener("click", () => act(L()));
+  $("#pkL").addEventListener("click", () => act(L()));
+  $("#skM").parentElement.addEventListener("click", () => act(M()));
+  $("#pkOk").addEventListener("click", () => act(M()));
+  $("#skR").addEventListener("click", () => act("silence"));
+  $("#pkR").addEventListener("click", () => act("silence"));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { act(M()); e.preventDefault(); }
+    else if (e.key === "Escape" || e.key === "Backspace") { act(L()); e.preventDefault(); }
+    else if (e.key === "s" || e.key === "m") { act("silence"); e.preventDefault(); }
+  });
+
+  AM.onState((s) => {
+    const c = s.call || (AM.inApp ? null : demoCall());
+    if (!c) return;
+    const same = call && call.phase === c.phase && call.startedAt === c.startedAt && call.silenced === c.silenced;
+    call = c;
+    if (!same) render();
+  });
+  clearInterval(tick); tick = setInterval(tickUpdate, 500);
+
+  if (!AM.inApp) { // screenshot backdrop
+    let t = ""; for (let r = 0; r < 70; r++) { for (let c = 0; c < 60; c++) t += Math.random() < .5 ? "0" : "1"; t += "\n"; }
+    $("#binary").textContent = t;
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,24 +1,32 @@
 """`amadeus tts use <backend>`: point Open-LLM-VTuber's TTS at local | api | edge.
 
+local = a local OpenAI-compatible server (OLV `openai_tts`), api = Fish Audio cloud
+(OLV `fish_api_tts`, streamed), edge = Microsoft Edge voices (OLV `edge_tts`).
+
 Only the `tts_config` block of OLV's conf.yaml is touched, line by line, so all
 other settings and comments stay as they are. A timestamped backup is written
 first. Values that are null in config/amadeus.yaml are left unchanged in OLV
 (e.g. the local server's model name). API keys are never written: the hosted
 backend gets `api_key: '${ENV_NAME}'`, which OLV substitutes from the
-environment when it loads the file.
+environment when it loads the file. No voice ID is stored in this repository: for
+Fish, a null `reference_id` keeps the one already in OLV's conf.yaml.
 """
 
 from __future__ import annotations
 
 import re
 import shutil
+from typing import Union
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+import yaml
+
 from core.config import TTSConfig
 
-OLV_ENGINE = {"local": "openai_tts", "api": "openai_tts", "edge": "edge_tts"}
+OLV_ENGINE = {"local": "openai_tts", "api": "fish_api_tts", "edge": "edge_tts"}
+Value = Union[str, bool, int, float]
 
 
 class TTSSwitchError(ValueError):
@@ -30,7 +38,7 @@ class SwitchResult:
     path: Path
     backup: Path
     engine: str
-    changed: dict[str, str]
+    changed: dict[str, Value]
 
 
 def _indent(line: str) -> int:
@@ -60,11 +68,15 @@ def _find(lines: list[str], key: str, lo: int, hi: int, indent: int | None = Non
     return None
 
 
-def _quote(value: str) -> str:
+def _quote(value: Value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
     return "'" + value.replace("'", "''") + "'"
 
 
-def _set(lines: list[str], lo: int, hi: int, indent: int, key: str, value: str) -> int:
+def _set(lines: list[str], lo: int, hi: int, indent: int, key: str, value: Value) -> int:
     """Set `key: value` at `indent` inside [lo, hi); insert after lo-1 if missing. Returns new hi."""
     i = _find(lines, key, lo, hi, indent)
     new = f"{' ' * indent}{key}: {_quote(value)}"
@@ -94,24 +106,42 @@ def _trailing_comment(rest: str) -> str:
     return "  " + tail.strip() if tail.strip().startswith("#") else ""
 
 
-def desired_values(tts: TTSConfig, backend: str) -> tuple[str, dict[str, str]]:
+def desired_values(tts: TTSConfig, backend: str) -> tuple[str, dict[str, Value]]:
     if backend not in OLV_ENGINE:
         raise TTSSwitchError(f"unknown backend {backend!r}; choose local, api or edge")
     if backend == "edge":
         return "edge_tts", {"voice": tts.edge.voice}
-    b = tts.local if backend == "local" else tts.api
-    values = {"base_url": b.base_url, "model": b.model, "voice": b.voice, "file_extension": b.file_extension}
     if backend == "api":
-        missing = [k for k in ("base_url", "model", "voice") if not values[k]]
-        if missing:
-            raise TTSSwitchError(f"tts.api needs {', '.join(missing)} in config/amadeus.yaml")
-        values["api_key"] = "${" + tts.api.api_key_env + "}"
-    else:
-        values["api_key"] = "not-needed"
+        f = tts.api
+        values: dict[str, Value | None] = {
+            "api_key": "${" + f.api_key_env + "}",
+            "reference_id": f.reference_id,
+            "model": f.model,
+            "latency": f.latency,
+            "base_url": f.base_url,
+            "streaming": f.streaming,
+        }
+        return "fish_api_tts", {k: v for k, v in values.items() if v is not None}
+    b = tts.local
+    values = {"base_url": b.base_url, "model": b.model, "voice": b.voice, "file_extension": b.file_extension}
+    values["api_key"] = "not-needed"
     return "openai_tts", {k: v for k, v in values.items() if v}
 
 
-def rewrite_tts(text: str, engine: str, values: dict[str, str]) -> str:
+def _check_result(text: str, engine: str) -> None:
+    """Refuse to write a Fish config OLV would reject (no voice model ID anywhere)."""
+    if engine != "fish_api_tts":
+        return
+    data = yaml.safe_load(text) or {}
+    tts = (data.get("character_config") or data).get("tts_config") or {}
+    if not (tts.get("fish_api_tts") or {}).get("reference_id"):
+        raise TTSSwitchError(
+            "fish_api_tts has no reference_id: set tts.api.reference_id in config/amadeus.yaml "
+            "(the voice model ID from its fish.audio page) or add it to OLV's conf.yaml"
+        )
+
+
+def rewrite_tts(text: str, engine: str, values: dict[str, Value]) -> str:
     lines = text.splitlines()
     top = _find(lines, "tts_config", 0, len(lines))
     if top is None:
@@ -133,9 +163,10 @@ def switch_tts(path: Path, tts: TTSConfig, backend: str, *, now: datetime | None
     engine, values = desired_values(tts, backend)
     text = path.read_text(encoding="utf-8")
     new = rewrite_tts(text, engine, values)
+    _check_result(new, engine)
     stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
     backup = path.with_name(f"{path.name}.bak-tts-{stamp}")
     shutil.copy2(path, backup)
     path.write_text(new, encoding="utf-8")
-    shown = {k: ("${...}" if k == "api_key" and v.startswith("${") else v) for k, v in values.items()}
+    shown = {k: ("${...}" if k == "api_key" and str(v).startswith("${") else v) for k, v in values.items()}
     return SwitchResult(path, backup, engine, shown)

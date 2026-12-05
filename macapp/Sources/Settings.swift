@@ -118,7 +118,52 @@ final class Settings {
             "supervise.core": true,
             "supervise.hands": true,
             "permissionsDone": false,
+            // AMA-23 phone calls
+            "callsEnabled": true,
+            "callWhen.hidden": true,
+            "callWhen.mini": true,
+            "callWhen.locked": true,
+            "callCooldownMinutes": 10,
+            "ringtone": "gate-of-steiner.mp3",
         ])
+    }
+
+    // MARK: AMA-23 calls
+
+    /// Away (hidden / mini / locked): ring instead of speaking. Off = stay silent while away.
+    var callsEnabled: Bool {
+        get { defaults.bool(forKey: "callsEnabled") }
+        set { defaults.set(newValue, forKey: "callsEnabled") }
+    }
+    /// which: "hidden" | "mini" | "locked"
+    func callWhen(_ which: String) -> Bool { defaults.bool(forKey: "callWhen." + which) }
+    func setCallWhen(_ which: String, _ on: Bool) {
+        guard ["hidden", "mini", "locked"].contains(which) else { return }
+        defaults.set(on, forKey: "callWhen." + which)
+    }
+    /// Minimum gap between two rings (1...60 min, default 10).
+    var callCooldownMinutes: Int {
+        get { min(60, max(1, defaults.integer(forKey: "callCooldownMinutes"))) }
+        set { defaults.set(min(60, max(1, newValue)), forKey: "callCooldownMinutes") }
+    }
+    /// A file name inside `ringtoneDir`, or an absolute path chosen with the file picker.
+    var ringtone: String {
+        get { defaults.string(forKey: "ringtone") ?? "gate-of-steiner.mp3" }
+        set { defaults.set(newValue, forKey: "ringtone") }
+    }
+    /// Private (copyrighted, never bundled) ringtones, read at runtime. Order: defaults key "ringtoneDir",
+    /// then $AMADEUS_PRIVATE_ASSETS/ringtones (or $AMADEUS_PRIVATE_ASSETS itself), then ~/Developer/amadeus-app/private/ringtones.
+    var ringtoneDir: URL {
+        let fm = FileManager.default
+        if let p = defaults.string(forKey: "ringtoneDir"), !p.isEmpty {
+            return URL(fileURLWithPath: (p as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        if let e = ProcessInfo.processInfo.environment["AMADEUS_PRIVATE_ASSETS"], !e.isEmpty {
+            let base = URL(fileURLWithPath: (e as NSString).expandingTildeInPath, isDirectory: true)
+            let sub = base.appendingPathComponent("ringtones", isDirectory: true)
+            return fm.fileExists(atPath: sub.path) ? sub : base
+        }
+        return fm.homeDirectoryForCurrentUser.appendingPathComponent("Developer/amadeus-app/private/ringtones", isDirectory: true)
     }
 
     var idleIntervalSeconds: Int {

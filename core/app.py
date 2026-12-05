@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from core.actions import ActionAudit, ActionDispatcher, ActionTarget
 from core.clock import Clock
 from core.config import AmadeusConfig
 from core.context import ContextBuilder
 from core.debounce import Debouncer
-from core.events import Event
-from core.gatekeeper import Gatekeeper
+from core.events import CalendarSource, Event
+from core.debounce import EventBatch
+from core.gatekeeper import Gatekeeper, LightsOutLedger
 from core.llm.audit import UsageAudit
 from core.llm.base import LLMClient
 from core.persona import Persona, load_persona
@@ -24,16 +26,28 @@ class EventSource(Protocol):
     def tick(self) -> list[Event]: ...
 
 
+FROM_CONFIG = object()  # build_pipeline default: derive the calendar from config.calendar
+
+AfterBatch = Callable[[EventBatch, PipelineResult], None]
+
+
 def build_pipeline(
     config: AmadeusConfig,
     llm: LLMClient,
     clock: Clock,
     sink: OutputSink,
     persona: Persona | None = None,
+    dispatcher: ActionDispatcher | None = None,
+    calendar: CalendarSource | None | object = FROM_CONFIG,
 ) -> Pipeline:
+    if calendar is FROM_CONFIG:
+        from core.agenda import calendar_from_config
+
+        calendar = calendar_from_config(config)
     persona = persona or load_persona(config.resolve(config.paths.persona_dir))
     log = SpeechLog(config.resolve(config.paths.log_dir), config.tz)
-    gatekeeper = Gatekeeper.from_config(config.gatekeeper, log, clock)
+    ledger = LightsOutLedger(config.resolve(config.paths.state_dir) / "lights_out.json")
+    gatekeeper = Gatekeeper.from_config(config.gatekeeper, log, clock, ledger)
     validator = OutputValidator(
         persona.meta.emotion_tags,
         max_sentences=config.validation.max_sentences,
@@ -41,7 +55,7 @@ def build_pipeline(
     )
     return Pipeline(
         gatekeeper=gatekeeper,
-        context=ContextBuilder(config, persona, log),
+        context=ContextBuilder(config, persona, log, calendar),  # type: ignore[arg-type]
         llm=llm,
         validator=validator,
         sink=sink,
@@ -52,21 +66,35 @@ def build_pipeline(
         temperature=config.llm.temperature,
         json_mode=config.llm.json_mode,
         raw_log_chars=config.validation.raw_log_chars,
+        dispatcher=dispatcher,
     )
+
+
+def build_dispatcher(config: AmadeusConfig, clock: Clock, targets: Sequence[ActionTarget]) -> ActionDispatcher:
+    return ActionDispatcher(list(targets), ActionAudit(config.resolve(config.paths.actions_audit_file)), clock)
 
 
 @dataclass
 class Runtime:
-    """One `tick()` polls every source, feeds the debouncer and runs ready batches."""
+    """One `tick()` polls every source, feeds the debouncer and runs ready batches.
+
+    `after_batch` hooks see every (batch, result), e.g. the lights-out dim that follows
+    a nudge line (or the model's silence)."""
 
     sources: Sequence[EventSource]
     debouncer: Debouncer
     pipeline: Pipeline
     results: list[PipelineResult] = field(default_factory=list)
+    after_batch: Sequence[AfterBatch] = ()
 
     def tick(self) -> list[PipelineResult]:
         for source in self.sources:
             self.debouncer.add_many(source.tick())
-        out = [self.pipeline.handle(batch) for batch in self.debouncer.poll()]
+        out: list[PipelineResult] = []
+        for batch in self.debouncer.poll():
+            result = self.pipeline.handle(batch)
+            for hook in self.after_batch:
+                hook(batch, result)
+            out.append(result)
         self.results.extend(out)
         return out

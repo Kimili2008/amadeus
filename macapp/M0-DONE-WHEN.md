@@ -7,7 +7,7 @@ Legend: **done** = verified here; **partial** = built/measured in part; **needs 
 |---|-----------|--------|-------------|
 | 1 | Finder double-click -> pet within 60 s; one sentence, hear an answer | needs Kimi | Kimi |
 | 2 | Second launch does not ask for the microphone again | partial (blocked on stable signing) | Kimi (one command, below) |
-| 3 | After Cmd+Q, `lsof -i :12393 -i :12394` prints nothing | **conflict** - see below | decision by Kimi |
+| 3 | After Cmd+Q, every service the app started is gone; attached services are untouched (reworded, option b, decided by Kimi 2026-12-03) | decided - see below | Kimi |
 | 4 | Click on empty area next to the pet hits the window underneath | partial | Kimi |
 | 5 | Baseline script prints end-of-speech -> first-audio; shell vs browser differ <= 300 ms | partial (script done, A/B run needed) | Kimi |
 | 6 | Shell + backend memory; fallback if > 200 MB above browser setup | partial (backend measured, shell not running) | Kimi |
@@ -45,7 +45,7 @@ Legend: **done** = verified here; **partial** = built/measured in part; **needs 
 
   Then launch once, allow the mic, quit, rebuild with the same command's second half, launch again: no prompt = pass.
 
-## 3. Ports free after Cmd+Q - CONFLICT
+## 3. Ports free after Cmd+Q - DECIDED: option (b)
 
 The plan expects `lsof -i :12393 -i :12394` to print nothing after Cmd+Q. The app does something else on purpose:
 on launch it probes :12393/:12394/:12396 and **attaches** to anything already listening; it only spawns

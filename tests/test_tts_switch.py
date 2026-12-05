@@ -26,6 +26,12 @@ character_config:
       # doc
       voice: 'en-US-AvaMultilingualNeural' # comment kept
 
+    fish_api_tts:
+      api_key: 'old'
+      reference_id: 'abc123'  # voice kept
+      latency: 'normal'
+      base_url: 'https://api.fish.audio'
+
     openai_tts: # Configuration for OpenAI-compatible TTS endpoints
       model: 'kurisu-sbv2'
       voice: 'Tsundere'
@@ -63,16 +69,29 @@ def test_edge():
     assert tts["openai_tts"]["voice"] == "Tsundere"
 
 
-def test_api_uses_env_placeholder_and_requires_fields():
-    with pytest.raises(TTSSwitchError, match="base_url, model, voice"):
-        desired_values(TTSConfig(), "api")
-    cfg = TTSConfig.model_validate(
-        {"api": {"base_url": "https://tts.example.com/v1", "model": "m1", "voice": "v1", "api_key_env": "FISH_KEY"}}
-    )
-    tts = load(rewrite_tts(CONF, *desired_values(cfg, "api")))["tts_config"]["openai_tts"]
-    assert tts["api_key"] == "${FISH_KEY}" and tts["base_url"] == "https://tts.example.com/v1" and tts["model"] == "m1"
+def test_api_is_fish_with_env_placeholder_and_kept_voice():
+    out = rewrite_tts(CONF, *desired_values(TTSConfig(), "api"))
+    tts = load(out)["tts_config"]
+    assert tts["tts_model"] == "fish_api_tts"
+    assert tts["fish_api_tts"] == {
+        "api_key": "${FISH_API_KEY}", "reference_id": "abc123", "latency": "balanced",
+        "base_url": "https://api.fish.audio", "streaming": True,
+    }  # fmt: skip
+    assert "reference_id: 'abc123'  # voice kept" in out and "streaming: true" in out
+    assert tts["openai_tts"]["voice"] == "Tsundere"
+    cfg = TTSConfig.model_validate({"api": {"reference_id": "xyz", "model": "s1", "api_key_env": "FISH_KEY"}})
+    tts = load(rewrite_tts(CONF, *desired_values(cfg, "api")))["tts_config"]["fish_api_tts"]
+    assert tts["api_key"] == "${FISH_KEY}" and tts["reference_id"] == "xyz" and tts["model"] == "s1"
     with pytest.raises(TTSSwitchError, match="unknown backend"):
         desired_values(cfg, "piper")
+
+
+def test_api_without_any_voice_id_is_refused(tmp_path):
+    path = tmp_path / "conf.yaml"
+    path.write_text("character_config:\n  tts_config:\n    tts_model: 'edge_tts'\n")
+    with pytest.raises(TTSSwitchError, match="reference_id"):
+        switch_tts(path, TTSConfig(), "api")
+    assert "edge_tts" in path.read_text() and not list(tmp_path.glob("*.bak-tts-*"))
 
 
 def test_missing_subsection_is_added_and_missing_block_rejected():
@@ -97,10 +116,15 @@ def test_cli_tts_use(tmp_path, capsys, monkeypatch):
     (olv / "characters").mkdir(parents=True)
     (olv / "conf.yaml").write_text(CONF)
     (olv / "characters" / "amadeus_kurisu.yaml").write_text(CONF)
-    monkeypatch.delenv("TTS_API_KEY", raising=False)
+    monkeypatch.delenv("FISH_API_KEY", raising=False)
     assert main(["tts", "use", "local", "--olv-dir", str(olv)]) == 0
     out = capsys.readouterr().out
     assert "amadeus_kurisu.yaml" in out and "Restart OLV" in out and "local TTS server" in out
+    assert main(["tts", "use", "api", "--olv-dir", str(olv)]) == 0
+    out = capsys.readouterr().out
+    assert "tts_model=fish_api_tts" in out and "FISH_API_KEY is not set" in out and "${...}" in out
+    assert load((olv / "conf.yaml").read_text())["tts_config"]["tts_model"] == "fish_api_tts"
+    (olv / "conf.yaml").write_text("character_config:\n  tts_config:\n    tts_model: 'edge_tts'\n")
     assert main(["tts", "use", "api", "--olv-dir", str(olv)]) == 2
     assert main(["tts", "use", "edge", "--olv-dir", str(tmp_path / "nowhere")]) == 2
 
