@@ -16,10 +16,17 @@ Hub routes (127.0.0.1 only):
     POST /lock/ended     the app: a study lock went from locked to unlocked {"kind", "end"}
     POST /lock/call      the app: the lock_end call {"event": "ringing"|"answered"|"missed"|...}
     POST /lock/context   the OLV bridge, per turn: {"proactive": bool} -> {"text": str}
+    POST /lock/sleep_rule  LOCK3, the app: Settings SLEEP LOCK result {"enabled", "ok", "error"?, "window"?, "test"}
+    POST /lock/sleep     LOCK3, the app: the nightly sleep lock {"event": "started"|"ended", "start", "end", ...}
     GET  /lock/status    {"available", "phase", "lock", ...}
 
 SSE events (type field): lock_card, lock_voice_confirm, lock_voice_cancel, lock_started,
 lock_failed, lock_declined, lock_ended. They are hints for the app; they are not replayed.
+
+LOCK3: the root helper owns the nightly sleep rule (00:00-06:00) and starts the sleep lock by itself;
+a study lock that runs into the window hands over to it without a gap. The core only audits what the
+app reports, gives the LLM the night context, and writes the call notes (the 23:30 sleep_soon call and
+the study-end call at a hand-over).
 
 The core never talks to the helper and has no way to end a lock. Study mode itself is
 unchanged (core/study.py): the lock path only skips the 0.6 window shrink, because the app
@@ -87,6 +94,25 @@ CALL_NOTE = (
     "You are calling Kimi because the 2-hour study lock has just ended and everything is unblocked again. "
     "Your first line says that the study session is over. Do not mention idle time."
 )
+# LOCK3: the study lock ran into the night window and the sleep lock took over without a gap.
+CALL_NOTE_HANDOVER = (
+    "## This turn is a phone call\n"
+    "You are calling because the study lock has just ended. It is night, so the sleep lock started at once and "
+    "keeps distracting sites and apps blocked until {hhmm}; nobody can end it early. Your first line says that "
+    "the study session is over and the sleep lock now runs until {hhmm}. Do not mention idle time."
+)
+# LOCK3: the 23:30 reminder call (reason sleep_soon).
+SLEEP_SOON_NOTE = (
+    "## This turn is a phone call\n"
+    "You are calling because the nightly sleep lock starts in {minutes} minutes, at {start}, and blocks "
+    "distracting sites and apps until {end}; nobody can end it early. Your first line says there are {minutes} "
+    "minutes until the sleep lock. Keep it short. Do not mention idle time."
+)
+CTX_SLEEP = (
+    "## Sleep lock\n"
+    "It is night. The nightly sleep lock is running until {hhmm} (about {minutes} min left): distracting sites "
+    "and apps are blocked until then. Nobody can end it early, you included: never offer to end or shorten it."
+)
 
 
 def _thread(fn: Callable[[], None]) -> threading.Thread:
@@ -121,6 +147,7 @@ class LockFlow:
         self._presence: dict[str, Any] = {"helper": False, "propose": True, "phase": "idle", "lock": None}
         self._presence_at: datetime | None = None
         self._call_note_until: datetime | None = None
+        self._call_note: str = CALL_NOTE
 
     # --- presence -------------------------------------------------------------------------
 
@@ -246,11 +273,19 @@ class LockFlow:
 
     def ended(self, body: dict[str, Any]) -> dict[str, Any]:
         kind = str(body.get("kind") or "study")[:10]
-        self._set_phase("idle")
-        with self._lock:
-            self._presence["lock"] = None
-        self._audit("lock_ended", {"kind": kind, "end": body.get("end"), "late": bool(body.get("late"))},
-                    "unlocked", source="app")  # fmt: skip
+        handover = body.get("handover_end") if isinstance(body.get("handover_end"), str) else None
+        if handover is None:
+            self._set_phase("idle")
+            with self._lock:
+                self._presence["lock"] = None
+        else:  # LOCK3: the sleep lock took over without a gap; it stays locked until handover_end
+            with self._lock:
+                self._presence["phase"] = "locked"
+                self._presence["lock"] = {"kind": "sleep", "start": body.get("end"), "end": handover[:40]}
+        params: dict[str, Any] = {"kind": kind, "end": body.get("end"), "late": bool(body.get("late"))}
+        if handover:
+            params["handover_end"] = handover[:40]
+        self._audit("lock_ended", params, "handed_over" if handover else "unlocked", source="app")
         code = 0
         if self.study.mode != "off":
             code, _ = self.study.request("exit", source="lock")
@@ -259,13 +294,70 @@ class LockFlow:
 
     def call(self, body: dict[str, Any]) -> dict[str, Any]:
         event = str(body.get("event") or "")[:20]
+        reason = "sleep_soon" if body.get("reason") == "sleep_soon" else "lock_end"
         if event == "answered":
+            note = self._note_for(reason, body)
             with self._lock:
                 self._call_note_until = self.clock.now() + timedelta(seconds=CALL_NOTE_TTL_S)
+                self._call_note = note
         elif event in ("declined", "missed", "dismissed"):
             with self._lock:
                 self._call_note_until = None
-        self._audit("lock_call", {"reason": "lock_end", "event": event}, event or "unknown", source="app")
+        params: dict[str, Any] = {"reason": reason, "event": event}
+        if body.get("handover_end"):
+            params["handover_end"] = str(body.get("handover_end"))[:40]
+        self._audit("lock_call", params, event or "unknown", source="app")
+        return {"ok": True}
+
+    def _hhmm(self, value: Any, default: str = "06:00") -> str:
+        dt = _parse_iso(value)
+        return dt.astimezone(self.tz).strftime("%H:%M") if dt else default
+
+    def _note_for(self, reason: str, body: dict[str, Any]) -> str:
+        if reason == "sleep_soon":
+            start = _parse_iso(body.get("starts_at"))
+            left = (start - self.clock.now()).total_seconds() if start else 30 * 60
+            minutes = max(1, int(round(left / 60)))
+            return SLEEP_SOON_NOTE.format(minutes=minutes, start=self._hhmm(body.get("starts_at"), "00:00"),
+                                          end=self._hhmm(body.get("ends_at")))  # fmt: skip
+        if body.get("handover_end"):
+            return CALL_NOTE_HANDOVER.format(hhmm=self._hhmm(body.get("handover_end")))
+        return CALL_NOTE
+
+    # --- LOCK3 sleep lock ---------------------------------------------------------------------
+
+    def sleep_rule(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The app sent `sleep_rule` to the helper (Settings SLEEP LOCK): audit the result."""
+        enabled = body.get("enabled") is True
+        ok = body.get("ok") is True
+        params: dict[str, Any] = {"via": str(body.get("via") or "settings")[:20], "test": body.get("test") is True}
+        for key in ("window", "next_start", "error"):
+            if isinstance(body.get(key), str):
+                params[key] = body[key][:40]
+        status = "ok" if ok else f"rejected: {params.get('error', 'error')}"
+        self._audit("sleep_rule_on" if enabled else "sleep_rule_off", params, status, source="app")
+        return {"ok": True}
+
+    def sleep(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The app saw the helper's sleep lock start or end (the helper starts it by itself)."""
+        event = body.get("event")
+        if event not in ("started", "ended"):
+            return {"ok": False, "error": "unknown event"}
+        end = body.get("end") if isinstance(body.get("end"), str) else None
+        if event == "started":
+            self._set_phase("locked")
+            with self._lock:
+                self._presence["lock"] = {"kind": "sleep", "start": body.get("start"), "end": end}
+            self._audit("sleep_lock_started", {"start": body.get("start"), "end": end,
+                                               "handover": body.get("handover") is True}, "locked", source="app")  # fmt: skip
+        else:
+            with self._lock:
+                lock = self._presence.get("lock") or {}
+                if lock.get("kind") == "sleep":
+                    self._presence["lock"] = None
+                    self._presence["phase"] = "idle"
+            self._audit("sleep_lock_ended", {"end": end, "late": body.get("late") is True}, "unlocked", source="app")
+        self._emit({"type": f"sleep_lock_{event}", "end": end})
         return {"ok": True}
 
     # --- LLM context ----------------------------------------------------------------------
@@ -276,10 +368,11 @@ class LockFlow:
         proactive = body.get("proactive") is True
         with self._lock:
             note_until = self._call_note_until
+            note = self._call_note
             if proactive and note_until is not None:
                 self._call_note_until = None
         if proactive and note_until is not None and self.clock.now() <= note_until:
-            parts.append(CALL_NOTE)
+            parts.append(note)
         block = self._state_text()
         if block:
             parts.append(block)
@@ -291,10 +384,11 @@ class LockFlow:
             with self._lock:
                 lock = dict(self._presence["lock"] or {})
             end = _parse_iso(lock.get("end"))
+            text = CTX_SLEEP if lock.get("kind") == "sleep" else CTX_LOCKED
             if end is None:
-                return CTX_LOCKED.format(hhmm="--:--", minutes="?")
+                return text.format(hhmm="06:00" if text is CTX_SLEEP else "--:--", minutes="?")
             minutes = max(0, int((end - self.clock.now()).total_seconds() // 60))
-            return CTX_LOCKED.format(hhmm=end.astimezone(self.tz).strftime("%H:%M"), minutes=minutes)
+            return text.format(hhmm=end.astimezone(self.tz).strftime("%H:%M"), minutes=minutes)
         if phase in ("card", "list"):
             return CTX_CARD.format(hhmm=self.ends_at())
         if phase in ("countdown", "starting"):
@@ -350,5 +444,7 @@ class LockFlow:
         hub.on("lock/ended", self.ended)
         hub.on("lock/call", self.call)
         hub.on("lock/context", self.context)
+        hub.on("lock/sleep_rule", self.sleep_rule)
+        hub.on("lock/sleep", self.sleep)
         hub.on_get("lock/status", self.status)
         self.study.enter_gate = self.enter_gate

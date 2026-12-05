@@ -32,7 +32,9 @@ ROUTES = ("phone/answer", "phone/seen", "overlay/clear", "debug/ring", "debug/li
           "intent/action", "lights/snooze", "task/done", "study/enter", "study/exit", "study/sleep",
           # LOCK1 study lock (core/lock.py)
           "lock/presence", "lock/voice", "lock/started", "lock/failed", "lock/declined", "lock/ended", "lock/call",
-          "lock/context")
+          "lock/context",
+          # LOCK3 sleep lock
+          "lock/sleep_rule", "lock/sleep")
 MAX_BODY = 64 * 1024
 NO_CLIENT = "no_client"
 
