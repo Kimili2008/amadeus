@@ -2,6 +2,8 @@
 
 Revision date: 2026-12-01 · Supersedes: v2 (morning edition of 2026-12-01) · Earlier: *Amadeus Technical Implementation Plan* (2026-11-30, 5252) · Background: *Amadeus Project Research Report* (2026-11-26, 4927) · Also incorporates Kimi's earlier Claude conversation notes
 
+> **Superseded by [v4](amadeus-plan-v4.md) (2026-12-05).** v4 keeps the sections it does not rewrite (permissions, task hub design, models and cost) and cites them as "v3 §n".
+
 > **Reading conventions (different from v2)**
 > - This edition verified, item by item, a large number of entries that v2 marked "unverified": official pages were opened with WebSearch / WebFetch, and **`claude --help` and `codex exec --help` were run on this machine**. A URL follows each conclusion (see the individual sections and the sources in §11).
 > - **What "this machine" means**: the help output was measured on the Linux sandbox used for this revision. `claude` is **2.1.333** and `codex` is **codex-cli 0.172.0**. This is **not** your 8GB MacBook, and the sandbox has no `trash` command. CLI flags in this document therefore follow these two versions. **On the first day of work on the Mac, re-run `claude --help` and `codex exec --help` and compare them against this document** (already scheduled as the week-4 spike in §10). Wherever official docs disagree with the local help, the local help wins, and the difference is called out.
