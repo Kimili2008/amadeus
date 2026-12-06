@@ -77,7 +77,8 @@ def test_handover_call_note(tmp_path, log, clock):
     flow, *_ = make(tmp_path, log, clock)
     flow.call({"event": "answered", "reason": "lock_end", "handover_end": "2026-12-02T06:00:00Z"})
     t = flow.context({"proactive": True})["text"]
-    assert "study session is over" in t and "sleep lock now runs until 06:00" in t
+    # LOCKCALL: the fact comes first, with the formatted time
+    assert "FACT: the study lock ended. The SLEEP lock has just STARTED and stays until 06:00." in t
 
 
 def test_plain_lock_end_note_unchanged(tmp_path, log, clock):
@@ -97,6 +98,10 @@ def test_study_end_at_handover_keeps_locked(tmp_path, log, clock):
     assert line["type"] == "lock_ended" and line["status"] == "handed_over"
 
 
-def test_notes_are_ascii():
-    for text in (CALL_NOTE_HANDOVER, SLEEP_SOON_NOTE, CTX_SLEEP):
-        assert text.isascii()
+def test_notes_english_part_and_placeholders():
+    # LOCKCALL: the notes now carry Japanese key words (escaped in the source; the hygiene test checks
+    # the source). Here: the English instructions and the placeholders are intact.
+    assert CTX_SLEEP.isascii()
+    for text in (CALL_NOTE_HANDOVER, SLEEP_SOON_NOTE):
+        assert text.startswith("## This turn is a phone call\nFACT: ")
+    assert "{hhmm}" in CALL_NOTE_HANDOVER and "{minutes}" in SLEEP_SOON_NOTE and "{start}" in SLEEP_SOON_NOTE

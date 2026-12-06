@@ -97,7 +97,7 @@ final class CallController: NSObject, AVAudioPlayerDelegate {
     /// Tell the page whether to hold back idle lines (it also checks mini itself).
     func presenceChanged() {
         companion?.setCallPresence(away: awayReason() != nil)
-        // CALLFIX2: a call connected in mini ends when she leaves mini (restore bar) or hides / locks
+        // CALLFIX2: a call connected in mini ends when she leaves mini (double-click, status menu, hotkey, M) or hides / locks
         if phase == .connected, connectedInMini, awayReason() != "mini" { hangUp("left mini") }
     }
 
@@ -307,10 +307,14 @@ final class CallController: NSObject, AVAudioPlayerDelegate {
         stopRingtone(); ringTimer?.invalidate(); dismissTimer?.invalidate()
         let fromMissed = phase == .missed
         let lockReason = lockCall
+        // CALLFIX4: the released signal carries the call reason and the answer time, so OLV's bridge plays a
+        // greeting at once (filler) and logs the reply latency from this moment.
+        let answeredAt = Int((Date().timeIntervalSince1970 * 1000).rounded())
+        let callTag = lockReason ?? "idle"
         // LOCK1: tell the core first, so her first line on this call knows why she calls (lock over / sleep soon)
         let speak: (CompanionController) -> Void = { [weak self] c in
-            if let r = lockReason { self?.lock?.callEvent("answered", reason: r) { c.callSpeak(fresh: true) } }
-            else { c.callSpeak(fresh: fromMissed) }
+            if let r = lockReason { self?.lock?.callEvent("answered", reason: r) { c.callSpeak(fresh: true, call: callTag, answeredAt: answeredAt) } }
+            else { c.callSpeak(fresh: fromMissed, call: callTag, answeredAt: answeredAt) }
         }
         // CALLFIX2: the call rang on the small phone of a visible mini window (not a borrowed / hidden window):
         // stay in mini, lid open, talk on the small phone.

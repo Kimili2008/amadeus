@@ -40,6 +40,7 @@ from typing import Any
 
 import agenda_context as _agenda
 import intent as _intent
+import call_turn as _call
 import core_status as _core
 import lock_context as _lock
 import web_context as _web
@@ -284,6 +285,7 @@ class Turn:
         self.names: list[str] = []  # LLM actions dispatched this turn
         self.fallback: dict[str, Any] | None = None
         self.finished = False
+        self.reply: list[str] = []  # LOCKCALL: the reply text as streamed (act markup stripped)
 
     @property
     def llm_acted(self) -> bool:
@@ -383,6 +385,11 @@ async def filter_stream(stream: AsyncIterator[Any]) -> AsyncIterator[Any]:
     as_dict: dict[str, Any] | None = None  # last text event shape, for re-emitting a flushed tail
 
     def wrap(text: str) -> Any:
+        turn = current_turn()
+        if turn is not None and text:
+            turn.reply.append(text)  # LOCKCALL: kept for the opening check of a lock call
+            if not turn.allow_actions:
+                _call.mark_token(text)  # CALLFIX4: first token and generated text of an answered call
         return {**as_dict, "text": text} if as_dict is not None else text
 
     async for event in stream:
@@ -520,6 +527,11 @@ def wrap_chat(chat: Callable[..., AsyncIterator[Any]], **turn_kwargs: Any) -> Ca
                 yield item
         finally:
             turn.finish()  # also on interruption: Kimi's request still stands
+            if not turn.allow_actions:  # LOCKCALL: a proactive (call) turn may owe the core its opening
+                if _call.current() is not None:
+                    _lock.drop_check()  # CALLFIX4: call_turn.finish reports it (with latency) when the task ends
+                else:
+                    _lock.report_opening("".join(turn.reply))
             try:
                 _TURN.reset(token)
             except ValueError:  # finalised in another context

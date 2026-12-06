@@ -229,6 +229,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
             "clickThrough": companion.clickThrough,
             "onTop": settings.alwaysOnTop,
             "visible": companion.isVisible,
+            "mini": companion.miniOn,   // MINIFIX: the menu's SHOW / HIDE row reads RESTORE WINDOW in mini
             "devMode": settings.devMode,
             "idleSeconds": settings.idleIntervalSeconds,
             "proactive": settings.proactiveSpeak,
@@ -242,6 +243,12 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
             "locks": lock.json(),
             "perms": ["mic": Permissions.mic, "ax": Permissions.accessibility, "cal": calendar.status],
         ]
+    }
+
+    /// MINIFIX: show / hide hotkey and status menu row. Visible in mini: back to the big window (the restore bar is
+    /// gone). Otherwise show / hide as before.
+    private func showHideOrRestore() {
+        if companion.isVisible && companion.miniOn { companion.restoreBigWindow() } else { companion.toggleVisible() }
     }
 
     // MARK: JS -> native
@@ -296,7 +303,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         case "clickThrough": companion.clickThrough = flag(body, companion.clickThrough)
         case "onTop": settings.alwaysOnTop = flag(body, settings.alwaysOnTop); applyLevel()
         case "showHide":
-            if let on = body["on"] as? Bool { on ? companion.show() : companion.hide() } else { companion.toggleVisible() }
+            if let on = body["on"] as? Bool { on ? companion.show() : companion.hide() } else { showHideOrRestore() }
         case "settings": status.close(); showSettings(section: body["section"] as? Int)
         case "showLogs": showLogs()
         case "revealLogs": showLogs()
@@ -397,7 +404,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     private func hotkey(_ a: HotkeyAction) {
         Log.info("hotkey \(a.rawValue)")
         switch a {
-        case .showHide: companion.toggleVisible()
+        case .showHide: showHideOrRestore()
         case .mute, .talk: companion.setMic(nil)   // v1: push-to-talk toggles (Carbon gives no key-up here)
         case .dim: dimmer.toggle()
         case .clickThrough: companion.clickThrough.toggle()

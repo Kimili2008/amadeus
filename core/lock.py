@@ -35,6 +35,7 @@ switches to the small phone instead.
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -91,24 +92,39 @@ CTX_LOCKED = (
     "A study lock is running until {hhmm} (about {minutes} min left). Distracting sites and apps are blocked. "
     "Nobody can end it early, you included: never offer to end or shorten it."
 )
+# LOCKCALL: each call note starts with the one FACT the first sentence must carry, in one short sentence, with
+# times already formatted (local HH:MM) and minutes already counted, so the model does no arithmetic. The key
+# words of the reply language follow (escaped; the repository is ASCII only). The opening stays LLM-generated
+# (Kimi, 2026-12-06); `opening_contradicts()` only logs a first line that states the opposite.
 CALL_NOTE = (
     "## This turn is a phone call\n"
-    "You are calling Kimi because the 2-hour study lock has just ended and everything is unblocked again. "
-    "Your first line says that the study session is over. Do not mention idle time."
+    "FACT: the 2-hour study lock has just ended. Everything is unblocked again.\n"
+    "Your first sentence must say exactly this fact in your own words: the study session is over. "
+    "Do not mention idle time.\n"
+    "Key words for your Japanese line: \u52c9\u5f37\u306f\u7d42\u308f\u308a (the study session is over)."
 )
 # LOCK3: the study lock ran into the night window and the sleep lock took over without a gap.
 CALL_NOTE_HANDOVER = (
     "## This turn is a phone call\n"
-    "You are calling because the study lock has just ended. It is night, so the sleep lock started at once and "
-    "keeps distracting sites and apps blocked until {hhmm}; nobody can end it early. Your first line says that "
-    "the study session is over and the sleep lock now runs until {hhmm}. Do not mention idle time."
+    "FACT: the study lock ended. The SLEEP lock has just STARTED and stays until {hhmm}. "
+    "The sleep lock has NOT ended.\n"
+    "Your first sentence must say exactly this fact in your own words. Never say that the sleep lock ended or that "
+    "everything is unblocked: distracting sites and apps stay blocked until {hhmm}, and nobody can end it early. "
+    "Do not mention idle time.\n"
+    "Key words for your Japanese line: \u52c9\u5f37\u306f\u7d42\u308f\u308a (the study session is over), "
+    "\u7761\u7720\u30ed\u30c3\u30af\u304c\u59cb\u307e\u3063\u305f (the sleep lock has started), "
+    "{hhmm}\u307e\u3067 (until {hhmm}). Never this meaning: "
+    "\u7761\u7720\u30ed\u30c3\u30af\u304c\u7d42\u308f\u3063\u305f (the sleep lock is over)."
 )
-# LOCK3: the 23:30 reminder call (reason sleep_soon).
+# LOCK3: the reminder call before the sleep lock (reason sleep_soon; NIGHT jitters it to 24-36 min).
 SLEEP_SOON_NOTE = (
     "## This turn is a phone call\n"
-    "You are calling because the nightly sleep lock starts in {minutes} minutes, at {start}, and blocks "
-    "distracting sites and apps until {end}; nobody can end it early. Your first line says there are {minutes} "
-    "minutes until the sleep lock. Keep it short. Do not mention idle time."
+    "FACT: the nightly sleep lock STARTS in {minutes} minutes, at {start}. It has NOT started yet.\n"
+    "Your first sentence must say exactly this fact in your own words: {minutes} minutes until the sleep lock. "
+    "Then, if you like, that it blocks distracting sites and apps until {end} and nobody can end it early. "
+    "Keep it short. Do not mention idle time.\n"
+    "Key words for your Japanese line: \u3042\u3068{minutes}\u5206 (in {minutes} minutes), "
+    "\u7761\u7720\u30ed\u30c3\u30af (the sleep lock), {start}\u304b\u3089 (from {start})."
 )
 # NIGHT: late-night calls (reasons night_1, night_2). Her lines follow the persona (Japanese with ||EN||).
 NIGHT_NOTE_1 = (
@@ -125,6 +141,8 @@ NIGHT_NOTE_2 = (
     "Do not mention timers, schedules or \"the system\"."
 )
 NIGHT_REASONS = ("night_1", "night_2")
+# CALLFIX4: latency fields of an answered call's first turn (ms from the answer; see integrations/olv/call_turn.py)
+LATENCY_KEYS = ("greeting", "greeting_ms", "first_token_ms", "first_audio_ms", "from", "interrupted")
 NIGHT_EVENTS = ("rang", "answered", "missed", "declined", "dismissed", "skipped_inactive")
 
 CTX_SLEEP = (
@@ -132,6 +150,39 @@ CTX_SLEEP = (
     "It is night. The nightly sleep lock is running until {hhmm} (about {minutes} min left): distracting sites "
     "and apps are blocked until then. Nobody can end it early, you included: never offer to end or shorten it."
 )
+
+
+# LOCKCALL: light check of a hand-over call's opening. True = the first line says the sleep lock ended or that
+# everything is unblocked (the opposite of the FACT). Keywords only, on the Japanese and on the ||EN|| English;
+# it can miss rephrasings and can flag "the sleep lock ends at 06:00" (it is a log, nothing is regenerated).
+_OPENING_BAD_JA = re.compile(
+    "(\u7761\u7720|\u30b9\u30ea\u30fc\u30d7|\u591c)\u306e?\u30ed\u30c3\u30af[^\u3002\uff01\uff1f!?]{0,8}"
+    "(\u7d42\u308f|\u89e3\u9664|\u660e\u3051|\u304a\u3057\u307e\u3044|\u5207\u308c)"
+    "|(\u5168\u90e8|\u3059\u3079\u3066|\u305c\u3093\u3076)\u89e3\u9664|\u3082\u3046\u81ea\u7531"
+)
+_OPENING_BAD_EN = re.compile(
+    r"\bsleep[- ]lock\b[^.!?]{0,24}\b(ended|is over|has ended|is done|finished|lifted|is off)\b"
+    r"|\beverything(?:'s| is)? (?:now |again )?unblocked\b|\ball unblocked\b|\bunblocked (?:again|now)\b",
+    re.IGNORECASE,
+)
+_EN_MARKER = re.compile(r"\|\|\s*EN\s*\|\|", re.IGNORECASE)
+
+
+def opening_line(reply: str) -> str:
+    """The first non-empty line of a reply (Japanese ||EN|| English), emotion tags kept."""
+    for line in (reply or "").splitlines():
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def opening_contradicts(reply: str) -> bool:
+    line = opening_line(reply)
+    if not line:
+        return False
+    parts = _EN_MARKER.split(line, maxsplit=1)
+    ja, en = parts[0], (parts[1] if len(parts) > 1 else "")
+    return bool(_OPENING_BAD_JA.search(ja) or _OPENING_BAD_EN.search(en) or _OPENING_BAD_EN.search(ja))
 
 
 def _thread(fn: Callable[[], None]) -> threading.Thread:
@@ -167,6 +218,8 @@ class LockFlow:
         self._presence_at: datetime | None = None
         self._call_note_until: datetime | None = None
         self._call_note: str = CALL_NOTE
+        self._call_check: dict[str, Any] | None = None  # LOCKCALL: set with the hand-over note
+        self._opening_check: dict[str, Any] | None = None  # handed to the bridge with the note; checked once
 
     # --- presence -------------------------------------------------------------------------
 
@@ -321,6 +374,7 @@ class LockFlow:
             with self._lock:
                 self._call_note_until = self.clock.now() + timedelta(seconds=CALL_NOTE_TTL_S)
                 self._call_note = note
+                self._call_check = self._check_for(reason, body)
         elif event in ("declined", "missed", "dismissed"):
             with self._lock:
                 self._call_note_until = None
@@ -361,6 +415,12 @@ class LockFlow:
         if body.get("handover_end"):
             return CALL_NOTE_HANDOVER.format(hhmm=self._hhmm(body.get("handover_end")))
         return CALL_NOTE
+
+    def _check_for(self, reason: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        if reason == "lock_end" and body.get("handover_end"):
+            return {"kind": "handover", "until": self._hhmm(body.get("handover_end")),
+                    "handover_end": str(body.get("handover_end"))[:40]}  # fmt: skip
+        return None
 
     # --- LOCK3 sleep lock ---------------------------------------------------------------------
 
@@ -404,17 +464,50 @@ class LockFlow:
         """Per-turn system prompt block. A proactive turn consumes the lock_end call note once."""
         parts: list[str] = []
         proactive = body.get("proactive") is True
+        check = None
         with self._lock:
             note_until = self._call_note_until
             note = self._call_note
             if proactive and note_until is not None:
                 self._call_note_until = None
+                if self.clock.now() <= note_until:
+                    check, self._call_check = self._call_check, None
+                    self._opening_check = check
         if proactive and note_until is not None and self.clock.now() <= note_until:
             parts.append(note)
         block = self._state_text()
         if block:
             parts.append(block)
-        return {"text": "\n\n".join(parts)}
+        reply: dict[str, Any] = {"text": "\n\n".join(parts)}
+        if check:
+            reply["check"] = check["kind"]  # the bridge posts this turn's opening to /lock/opening
+        return reply
+
+    def opening(self, body: dict[str, Any]) -> dict[str, Any]:
+        """LOCKCALL / CALLFIX4: the bridge reports the first turn of an answered call: the generated text (never
+        the greeting) and, from CALLFIX4 on, its latency. A hand-over call gets the opening check; every call
+        turn with latency fields is audited (`night_call` for night_1 / night_2, `lockcall` otherwise)."""
+        reason = str(body.get("reason") or "lock_end")[:20]
+        latency = {k: body.get(k) for k in LATENCY_KEYS if k in body}
+        with self._lock:
+            check, self._opening_check = self._opening_check, None
+        if check is None:
+            if not latency:
+                return {"ok": True, "checked": False}
+            params = {"reason": reason, **latency, "opening": opening_line(str(body.get("text") or ""))[:240]}
+            kind = "night_call" if reason in NIGHT_REASONS else "lockcall"
+            self._audit(kind, params, "turn", source="olv")
+            return {"ok": True, "checked": False, "logged": kind}
+        line = opening_line(str(body.get("text") or ""))[:240]
+        bad = opening_contradicts(line)
+        params = {"reason": "lock_end", "check": check["kind"], "until": check.get("until"),
+                  "handover_end": check.get("handover_end"), "opening": line, **latency}  # fmt: skip
+        if not line:  # interrupted before any text: nothing to check
+            status = "no opening"
+        else:
+            status = "opening contradicts the fact" if bad else "opening ok"
+        self._audit("lockcall", params, status, source="olv")
+        return {"ok": True, "checked": bool(line), "contradicts": bad}
 
     def _state_text(self) -> str:
         phase = self.phase()
@@ -484,5 +577,6 @@ class LockFlow:
         hub.on("lock/context", self.context)
         hub.on("lock/sleep_rule", self.sleep_rule)
         hub.on("lock/sleep", self.sleep)
+        hub.on("lock/opening", self.opening)
         hub.on_get("lock/status", self.status)
         self.study.enter_gate = self.enter_gate

@@ -43,16 +43,20 @@ class LockContext:
         self._text = ""
         self._until = 0.0
         self._failing = False
+        self._check: str | None = None  # LOCKCALL: "handover" when this proactive turn got a checked call note
 
     def text(self, proactive: bool = False) -> str:
         with self._lock:
             if not proactive and self._now() < self._until:
                 return self._text
             try:
-                raw = self._post(self.url, {"proactive": bool(proactive)}, TIMEOUT_S).get("text")
+                reply = self._post(self.url, {"proactive": bool(proactive)}, TIMEOUT_S)
+                raw = reply.get("text")
                 text = str(raw)[:MAX_CHARS] if isinstance(raw, str) and raw.strip() else ""
                 self._failing = False
                 if proactive:  # may hold the one-time call note: never cached, and the normal cache stays
+                    if isinstance(reply.get("check"), str):
+                        self._check = reply["check"][:20]
                     return text
                 self._text, self._until = text, self._now() + TTL_S
             except Exception as exc:  # noqa: BLE001 - never disturb the conversation
@@ -65,6 +69,11 @@ class LockContext:
     def invalidate(self) -> None:
         with self._lock:
             self._until = 0.0
+
+    def take_check(self) -> str | None:
+        with self._lock:
+            check, self._check = self._check, None
+            return check
 
 
 _CACHE = LockContext()
@@ -85,6 +94,40 @@ def augment_system(system: Any, *, proactive: bool = False, cache: LockContext |
     if not block:
         return system
     return f"{system or ''}\n\n{block}".lstrip()
+
+
+OPENING_URL = f"{HUB_URL}/lock/opening"
+
+
+def drop_check(cache: LockContext | None = None) -> None:
+    """CALLFIX4: the call turn reports the opening itself (call_turn.py); forget the pending flag."""
+    try:
+        (cache or _CACHE).take_check()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def report_opening(reply: Any, *, cache: LockContext | None = None, post: Poster | None = None,
+                   runner: Callable[[Callable[[], None]], None] | None = None) -> bool:  # fmt: skip
+    """LOCKCALL: after a call turn whose note asked for a check, send its opening to the core (audit only,
+    in a daemon thread). True when a report was started. Never raises."""
+    try:
+        check = (cache or _CACHE).take_check()
+        if check is None:
+            return False
+        text = str(reply or "").strip()
+        poster = post or _intent.http_post_json
+
+        def run() -> None:
+            try:
+                poster(OPENING_URL, {"text": text[:MAX_CHARS], "check": check}, 2.0)
+            except Exception as exc:  # noqa: BLE001 - core down: nothing to audit
+                log.info(f"Amadeus lock: opening not reported ({type(exc).__name__})")
+
+        (runner or (lambda fn: threading.Thread(target=fn, daemon=True).start()))(run)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def offer_reply(text: Any, *, send: Callable[[str], bool] | None = None) -> bool:
