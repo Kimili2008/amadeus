@@ -40,6 +40,7 @@ from typing import Any
 
 import agenda_context as _agenda
 import intent as _intent
+import core_status as _core
 import lock_context as _lock
 import web_context as _web
 
@@ -424,7 +425,8 @@ def _system_extras(system: Any) -> Any:
         return system
     system = f"{system or ''}\n\n{STUDY_HINT}".lstrip()
     turn = current_turn()
-    return _lock.augment_system(system, proactive=turn is not None and not turn.allow_actions)  # LOCK1
+    system = _lock.augment_system(system, proactive=turn is not None and not turn.allow_actions)  # LOCK1
+    return _core.augment_system(system)  # COREHEALTH: "core offline" block (cached status, never blocks)
 
 
 def _with_system(args: tuple[Any, ...], kwargs: dict[str, Any], edit: Callable[[Any], Any]

@@ -7,6 +7,7 @@ enum UnitState: String {
     case starting     // we started it, waiting for the port
     case restarting   // manual restart in progress
     case stopped      // not listening
+    case hung         // COREHEALTH: core listening but /health unanswered 3× in a row
     case error        // gave up (restart limit) or cannot be started
 }
 
@@ -55,14 +56,15 @@ final class OwnedProcess {
     /// Last lines of output (for error display; start-all.sh never prints key values).
     static var tail: [String] = []
 
-    init(pid: pid_t, readFD: Int32) {
+    init(pid: pid_t, readFD: Int32, log: RotatingLog = Log.startAll) {
         self.pid = pid
+        let keepTail = log === Log.startAll
         let h = FileHandle(fileDescriptor: readFD, closeOnDealloc: true)
         h.readabilityHandler = { fh in
             let data = fh.availableData
             if data.isEmpty { fh.readabilityHandler = nil; return }
-            Log.startAll.write(data)
-            if let s = String(data: data, encoding: .utf8) {
+            log.write(data)
+            if keepTail, let s = String(data: data, encoding: .utf8) {
                 let lines = s.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
@@ -153,6 +155,30 @@ final class Supervisor {
     static let startGrace: TimeInterval = 180       // OLV may load models / warm up TTS for a while
     static let restartWindow: TimeInterval = 600     // 10 min
     static let maxRestarts = 3
+    // COREHEALTH
+    static let coreDir = home + "/Developer/amadeus"
+    nonisolated static let healthURL = URL(string: "http://127.0.0.1:12394/health")!
+    nonisolated static let healthTimeout: TimeInterval = 2
+    static let hungAfterMisses = 3
+    static let coreStartGrace: TimeInterval = 90
+    static let askAgainAfter: TimeInterval = 600
+    /// Starts the core alone, with the environment start-all.sh builds: OPENROUTER_API_KEY is loaded from
+    /// ~/.zshrc by a zsh subshell when it is not exported already, and never printed (same code as start-all.sh).
+    static let coreScript = """
+    set -u
+    load_key() {
+      local name=$1 val
+      if [ -z "${!name:-}" ] && [ -f "$HOME/.zshrc" ]; then
+        val=$(zsh -c "source ~/.zshrc >/dev/null 2>&1; printf %s \\"\\$$name\\"")
+        [ -n "$val" ] && export "$name=$val"
+      fi
+      [ -n "${!name:-}" ]
+    }
+    load_key OPENROUTER_API_KEY || echo "WARNING: OPENROUTER_API_KEY is not set; the LLM will fail (401)"
+    cd "$HOME/Developer/amadeus" || exit 1
+    echo "---- Amadeus app: starting core (uv run amadeus run) ----"
+    exec uv run amadeus run
+    """
 
     let olv = ServiceUnit(id: "olv", name: "OLV", port: 12393)
     let core = ServiceUnit(id: "core", name: "CORE", port: 12394)
@@ -172,8 +198,25 @@ final class Supervisor {
     private var quitting = false
     private var timer: Timer?
     private var probing = false
+    // COREHEALTH: the core's own health and the core the app runs by itself
+    private(set) var coreProc: OwnedProcess?
+    private var coreMisses = 0
+    private var coreHung = false
+    private var coreBusy = false            // stopping / restarting a core right now
+    private var coreRestartTimes: [Date] = []
+    private var coreGaveUp = false
+    private var coreGaveUpWhy = ""
+    private var coreOwnedOnce = false       // an owned core ran before (a new start counts as a restart)
+    private var lastCoreExit = ""
+    private var lastAskAt: Date?
+    private var asking = false
+    // COREHEALTH2: a core that has listened and whose process is still alive is never "starting" again
+    private var coreSeenListening = false   // the current core process has listened at least once
+    private var coreWasOwned = false        // ... and it was ours (owned) when it last listened
+    private var lastCorePID: Int32?         // its pid when it last listened (python, from lsof)
 
-    var anyError: Bool { units.contains { $0.state == .error } }
+    var anyError: Bool { units.contains { $0.state == .error || $0.state == .hung } }
+    private var coreProcAlive: Bool { coreProc.map { !$0.exited } ?? false }
 
     func start() {
         Log.info("supervisor: attach-first probe of :12393 :12394 :12396")
@@ -192,13 +235,37 @@ final class Supervisor {
         let ports = units.map { $0.port }
         DispatchQueue.global(qos: .utility).async {
             let res = ports.map { Supervisor.probe(port: $0) }
+            // COREHEALTH: TCP alone is not enough for the core (a hung core still accepts connections)
+            let healthy = res[1] ? Supervisor.coreHealthy() : false
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.probing = false
-                    self.apply(res)
+                    self.apply(res, coreHealthy: healthy)
                 }
             }
         }
+    }
+
+    /// GET /health answered with {"ok": true} within 2 s. Blocking: call off the main thread.
+    nonisolated static func coreHealthy() -> Bool {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = healthTimeout
+        cfg.timeoutIntervalForResource = healthTimeout
+        cfg.connectionProxyDictionary = [:]
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel() }
+        let sem = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var ok = false
+        session.dataTask(with: healthURL) { data, resp, _ in
+            if let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code), let data,
+               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], (o["ok"] as? Bool) == true {
+                ok = true
+            }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + healthTimeout + 0.5)
+        return ok
     }
 
     nonisolated static func probe(port: UInt16) -> Bool {
@@ -227,17 +294,18 @@ final class Supervisor {
         return err == 0
     }
 
-    private func apply(_ listening: [Bool]) {
+    private func apply(_ listening: [Bool], coreHealthy: Bool = true) {
         guard !quitting else { return }
         let now = Date()
         let launcherAlive = launcher.map { !$0.exited } ?? false
+        if let c = coreProc { c.reap() }
 
         for (u, l) in zip(units, listening) {
             let was = u.listening
             u.listening = l
             u.note = nil
             if l {
-                u.owned = launcherAlive && ownedIDs.contains(u.id)
+                u.owned = (launcherAlive && ownedIDs.contains(u.id)) || (u.id == "core" && coreProcAlive)
                 if u.owned { u.seenSinceSpawn = true }
                 u.state = u.owned ? .running : .attached
                 u.errText = nil
@@ -270,15 +338,12 @@ final class Supervisor {
                     } else {
                         u.state = .stopped
                         u.detail = "not listening"
-                        u.note = u.id == "core" ? "core exited while OLV runs; RESTART relaunches start-all (OLV too)" : nil
+                        u.note = nil   // COREHEALTH: a missing core is started again by applyCore
                     }
                 } else {
                     u.state = .stopped
                     u.detail = Settings.shared.supervise(u.id) ? "" : "unsupervised"
                 }
-            }
-            if !core.listening && olv.listening && !(launcherAlive && ownedIDs.contains("core")) {
-                core.note = "start-all.sh does not start core while OLV is already up; start core from a terminal or restart OLV"
             }
             // Spawn decision.
             let needOLV = !olv.listening && Settings.shared.supervise("olv")
@@ -289,7 +354,7 @@ final class Supervisor {
                     if launcherRestartTimes.count >= Supervisor.maxRestarts {
                         launcherGaveUp = true
                         Log.error("start-all.sh crashed \(Supervisor.maxRestarts)× within 10 min; giving up until manual RESTART")
-                        apply(listening)
+                        apply(listening, coreHealthy: coreHealthy)
                         return
                     }
                     launcherRestartTimes.append(now)
@@ -299,6 +364,9 @@ final class Supervisor {
                 spawnLauncher()
             }
         }
+
+        // ---- core health, owned core, attached hung core (COREHEALTH) ----
+        applyCore(now: now, healthy: coreHealthy, launcherAlive: launcherAlive)
 
         // ---- hands: Hammerspoon ----
         if !hands.listening {
@@ -327,6 +395,295 @@ final class Supervisor {
             handsOpenTimes.removeAll()
         }
         onChange?()
+    }
+
+    // MARK: COREHEALTH: core health, owned core, attached hung core
+
+    /// Health = TCP connect and GET /health within 2 s. 3 misses in a row = hung.
+    /// Owned core (started by this app, alone or through start-all.sh): exited or hung -> stop, start again,
+    /// at most 3 times in 10 min, then `error` until manual RESTART. Attached core: never killed without OK.
+    private func applyCore(now: Date, healthy: Bool, launcherAlive: Bool) {
+        let u = core
+        if coreBusy {
+            u.state = .restarting; u.detail = "restarting"
+            return
+        }
+        // 1. listening: is it answering?
+        if u.listening {
+            coreSeenListening = true
+            coreWasOwned = u.owned
+            if let p = u.pid { lastCorePID = p }
+            if healthy {
+                if coreHung { Log.info("core health: hung -> ok") }
+                coreMisses = 0; coreHung = false
+                if u.owned { coreOwnedOnce = true }
+                return
+            }
+            coreMisses += 1
+            if coreMisses < Supervisor.hungAfterMisses && !coreHung {
+                u.detail = "no /health answer (\(coreMisses))"
+                return
+            }
+            if !coreHung {
+                coreHung = true
+                Log.warn("core health: ok -> hung (\(coreMisses) misses)")
+            }
+            u.state = .hung
+            u.detail = "no /health answer"
+            u.errText = "The core accepts connections on :12394 but does not answer /health."
+            if coreGaveUp { markGaveUp(); return }
+            if u.owned {
+                restartOwnedCore(why: "hung")
+            } else {
+                u.note = "attached — Amadeus asks before restarting it"
+                askAttachedHung(now: now)
+            }
+            return
+        }
+        // 2. not listening.
+        // COREHEALTH2: a stopped or stuck process never accepts, so its listen backlog fills and new connects
+        // fail: the port "vanishes" although the process lives. If this core has listened before and its
+        // process is still alive, that is a health miss (-> hung), not a reason for the start grace.
+        let processAlive = coreProcAlive || (lastCorePID.map { Supervisor.pidAlive($0) } ?? false)
+        if coreSeenListening && processAlive {
+            coreMisses += 1
+            Log.warn("core health: port vanished while process alive (\(coreMisses))")
+            if coreMisses < Supervisor.hungAfterMisses && !coreHung {
+                u.state = .starting; u.detail = "no :12394 (\(coreMisses))"
+                return
+            }
+            if !coreHung {
+                coreHung = true
+                Log.warn("core health: ok -> hung (\(coreMisses) misses; port vanished)")
+            }
+            u.state = .hung
+            u.detail = "port vanished"
+            u.errText = "The core process is alive but :12394 no longer accepts connections."
+            if coreGaveUp { markGaveUp(); return }
+            if coreWasOwned || coreProcAlive {
+                restartOwnedCore(why: "hung (port vanished)")
+            } else {
+                u.note = "attached — Amadeus asks before restarting it"
+                askAttachedHung(now: now)
+            }
+            return
+        }
+        if coreSeenListening && !processAlive {   // the process is gone: forget it
+            coreSeenListening = false; lastCorePID = nil
+        }
+        coreMisses = 0; coreHung = false
+        if coreGaveUp { markGaveUp(); return }
+        guard Settings.shared.supervise("core") else { return }
+        // our own core is still coming up
+        if let c = coreProc, !c.exited {
+            let age = now.timeIntervalSince(c.startedAt)
+            if age < Supervisor.coreStartGrace {
+                u.state = .starting; u.detail = "core " + Supervisor.short(age); u.owned = true
+                return
+            }
+            Log.warn("core: owned core pid \(c.pid) has no :12394 after \(Int(age)) s")
+            restartOwnedCore(why: "no port after \(Int(age)) s")
+            return
+        }
+        // start-all.sh is still starting it (cold start): wait
+        if launcherAlive, ownedIDs.contains("core"), !u.seenSinceSpawn, let l = launcher,
+           now.timeIntervalSince(l.startedAt) < Supervisor.startGrace { return }
+        // OLV is up but there is no core: start-all.sh would exit early, so the app starts the core itself.
+        // With OLV down, start-all.sh (above) does the cold start of both.
+        guard olv.listening else { return }
+        if coreOwnedOnce {
+            restartOwnedCore(why: lastCoreExit.isEmpty ? "exited" : "exited (\(lastCoreExit))")
+        } else {
+            Log.info("core: missing while OLV is up; starting an owned core")
+            spawnCore()
+        }
+    }
+
+    private func markGaveUp() {
+        core.state = .error
+        core.detail = "gave up"
+        core.errText = "Core \(coreGaveUpWhy) \(Supervisor.maxRestarts)× in 10 min.\nAutomatic restarts stopped. Press RESTART."
+    }
+
+    /// Counts toward the limit, stops the current core (if any) and starts a new owned one.
+    private func restartOwnedCore(why: String) {
+        let now = Date()
+        coreRestartTimes = coreRestartTimes.filter { now.timeIntervalSince($0) < Supervisor.restartWindow }
+        if coreRestartTimes.count >= Supervisor.maxRestarts {
+            coreGaveUp = true
+            coreGaveUpWhy = why.hasPrefix("hung") ? "hung or crashed" : "crashed or hung"
+            Log.error("core: \(Supervisor.maxRestarts) restarts within 10 min; giving up until manual RESTART (last: \(why))")
+            markGaveUp()
+            onChange?()
+            return
+        }
+        coreRestartTimes.append(now)
+        core.restarts += 1
+        Log.warn("core: restarting owned core (\(coreRestartTimes.count)/\(Supervisor.maxRestarts)) — \(why)")
+        stopCore { [weak self] in self?.spawnCore() }
+    }
+
+    /// SIGUSR1 once (stacks into the core's log; SIGCONT too so a stopped process can write them), wait 1 s,
+    /// then SIGTERM and SIGKILL after 5 s. An owned core of our own is stopped as a process group.
+    private func stopCore(completion: @escaping () -> Void) {
+        // The pid lookup may not have finished yet: never "stop" nothing and then start a second core on a busy port.
+        var pid = core.listening ? (core.pid ?? Supervisor.listeningPID(port: core.port)) : nil
+        if pid == nil, let last = lastCorePID, Supervisor.pidAlive(last) { pid = last }   // port vanished, process alive
+        let group = coreProcAlive ? coreProc : nil
+        if (core.listening || coreSeenListening) && pid == nil && group == nil {
+            Log.error("core: cannot find the pid listening on :12394; not starting a second core")
+            return
+        }
+        guard pid != nil || group != nil else { completion(); return }
+        coreBusy = true
+        core.state = .restarting; core.detail = "stopping"
+        onChange?()
+        if let pid {
+            kill(pid, SIGUSR1)
+            kill(pid, SIGCONT)
+            Log.info("core: SIGUSR1 sent to pid \(pid) (thread stacks -> \(group != nil ? "core-supervised.log" : "the core's data/logs/core.log"))")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let done: () -> Void = { [weak self] in
+                    guard let self else { return }
+                    self.coreBusy = false
+                    self.coreMisses = 0
+                    self.coreHung = false
+                    self.coreSeenListening = false
+                    self.lastCorePID = nil
+                    completion()
+                }
+                if let g = group {
+                    g.terminate(timeout: 5, completion: done)
+                    if let pid, Supervisor.pidAlive(pid) { kill(pid, SIGTERM) }   // the python process under uv
+                } else if let pid {
+                    Supervisor.terminatePID(pid, timeout: 5, completion: done)
+                } else {
+                    done()
+                }
+            }
+        }
+    }
+
+    /// SIGTERM, then SIGKILL after `timeout`. For a process that is not ours as a group (start-all child, attached).
+    private static func terminatePID(_ pid: Int32, timeout: TimeInterval, completion: @escaping () -> Void) {
+        kill(pid, SIGTERM)
+        let deadline = Date().addingTimeInterval(timeout)
+        func check() {
+            if !pidAlive(pid) { completion(); return }
+            if Date() >= deadline {
+                Log.warn("core: pid \(pid) still alive after \(Int(timeout)) s, sending SIGKILL")
+                kill(pid, SIGKILL)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { completion() } }
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { MainActor.assumeIsolated { check() } }
+        }
+        check()
+    }
+
+    /// `uv run amadeus run` in ~/Developer/amadeus, own process group, output to core-supervised.log.
+    private func spawnCore() {
+        guard !quitting else { return }
+        guard FileManager.default.fileExists(atPath: Supervisor.coreDir) else {
+            core.state = .error; core.detail = "no repo"; core.errText = "\(Supervisor.coreDir) not found."
+            onChange?(); return
+        }
+        Log.coreSupervised.line("---- Amadeus: starting the core ----")
+        guard let p = Supervisor.spawn(executable: "/bin/bash", args: ["-c", Supervisor.coreScript],
+                                       cwd: Supervisor.coreDir, log: Log.coreSupervised) else {
+            Log.error("core: posix_spawn of the core failed")
+            return
+        }
+        Log.info("core: started owned core pid \(p.pid) (own process group; log core-supervised.log)")
+        p.onExit = { [weak self] proc in
+            guard let self else { return }
+            Log.info("core: owned core pid \(proc.pid) ended: \(proc.exitDescription)")
+            Log.coreSupervised.line("---- Amadeus: core \(proc.exitDescription) ----")
+            self.lastCoreExit = proc.exitDescription
+            if self.coreProc === proc { self.coreProc = nil }
+            if !self.quitting { self.tick() }
+        }
+        coreProc = p
+        coreOwnedOnce = true
+        core.seenSinceSpawn = false
+        coreSeenListening = false   // the start grace applies only until this process listens once
+        lastCorePID = nil
+        core.state = .starting; core.detail = "core"; core.owned = true
+        onChange?()
+    }
+
+    /// Attached core hung: one dialog; Restart = stop it and start an owned core; Not now = ask again in 10 min.
+    private func askAttachedHung(now: Date) {
+        guard !asking else { return }
+        if let last = lastAskAt, now.timeIntervalSince(last) < Supervisor.askAgainAfter { return }
+        asking = true
+        lastAskAt = now
+        Log.warn("core: attached core hung, asking Kimi")
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                NSApp.activate(ignoringOtherApps: true)
+                let a = NSAlert()
+                a.messageText = "Core not responding"
+                a.informativeText = "The core on port 12394 has stopped answering. Restart it?"
+                a.addButton(withTitle: "Restart")
+                a.addButton(withTitle: "Not now")
+                let restart = a.runModal() == .alertFirstButtonReturn
+                self.asking = false
+                guard restart else {
+                    Log.info("core: answer Not now (asking again in at most 10 min if it stays hung)")
+                    return
+                }
+                // The dialog may have been open for a while: check once more before killing anything.
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let ok = Supervisor.coreHealthy()
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            if ok {
+                                Log.info("core: answer Restart, but the core answers again; not restarting")
+                                self.coreHung = false; self.coreMisses = 0
+                                return
+                            }
+                            Log.warn("core: answer Restart; stopping the attached core and starting an owned one")
+                            self.core.restarts += 1
+                            self.stopCore { [weak self] in self?.spawnCore() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Manual RESTART on the core row: clears the limit and restarts only the core (never OLV).
+    private func restartCoreManually() {
+        guard !coreBusy else { Log.info("core: manual RESTART ignored (a restart is already running)"); return }
+        coreGaveUp = false
+        coreRestartTimes.removeAll()
+        if !Settings.shared.supervise("core") { Settings.shared.setSupervise("core", true) }
+        let u = core
+        if u.listening && !u.owned && !coreHung {
+            alert("CORE is attached", "CORE on :12394 was started outside Amadeus and is answering, so the app does not kill it.\nRestart it from the terminal it runs in.")
+            onChange?()
+            return
+        }
+        if u.listening && !u.owned && coreHung {
+            Log.warn("core: manual RESTART of the hung attached core")
+        }
+        if u.listening || coreProcAlive {
+            u.restarts += 1
+            stopCore { [weak self] in
+                guard let self else { return }
+                if self.olv.listening { self.spawnCore() } else { self.tick() }
+            }
+        } else if olv.listening {
+            spawnCore()
+        } else {
+            launcherSpawnedOnce = false
+            tick()
+        }
     }
 
     // MARK: launching
@@ -364,7 +721,7 @@ final class Supervisor {
     }
 
     /// posix_spawn with a new process group, stdin=/dev/null, stdout+stderr -> pipe -> start-all.log.
-    static func spawn(executable: String, args: [String], cwd: String) -> OwnedProcess? {
+    static func spawn(executable: String, args: [String], cwd: String, log: RotatingLog = Log.startAll) -> OwnedProcess? {
         var fds: [Int32] = [0, 0]
         guard pipe(&fds) == 0 else { return nil }
         var fa: posix_spawn_file_actions_t?
@@ -404,7 +761,7 @@ final class Supervisor {
         }
         close(fds[1])
         guard rc == 0 else { close(fds[0]); Log.error("posix_spawn rc=\(rc)"); return nil }
-        return OwnedProcess(pid: pid, readFD: fds[0])
+        return OwnedProcess(pid: pid, readFD: fds[0], log: log)
     }
 
     private func openHammerspoon() {
@@ -431,6 +788,7 @@ final class Supervisor {
             }
             return
         }
+        if id == "core" { restartCoreManually(); return }   // COREHEALTH: only the core, never OLV
         launcherGaveUp = false
         launcherRestartTimes.removeAll()
         if let l = launcher, !l.exited {
@@ -456,6 +814,7 @@ final class Supervisor {
     func setSupervise(_ id: String, _ on: Bool) {
         Settings.shared.setSupervise(id, on)
         if on { if id == "hands" { handsGaveUp = false; handsOpenTimes.removeAll() } else { launcherGaveUp = false; launcherRestartTimes.removeAll() } }
+        if on && id == "core" { coreGaveUp = false; coreRestartTimes.removeAll() }
         Log.info("supervise \(id) = \(on)")
         tick()
     }
@@ -469,12 +828,21 @@ final class Supervisor {
             l.terminateBlocking(timeout: 5)
         }
         launcher = nil
+        if let c = coreProc, !c.exited || c.groupAlive {
+            Log.info("quit: stopping owned core process group \(c.pid)")
+            c.terminateBlocking(timeout: 5)
+        }
+        coreProc = nil
     }
 
     func logURL(for id: String) -> URL {
         switch id {
         case "olv": return URL(fileURLWithPath: Supervisor.launcherDir + "/logs/olv.log")
-        case "core": return URL(fileURLWithPath: Supervisor.launcherDir + "/logs/core.log")
+        case "core":
+            if coreProcAlive { return Log.coreSupervised.url }
+            let own = Supervisor.coreDir + "/data/logs/core.log"   // COREHEALTH: the core's own log (with stacks)
+            if FileManager.default.fileExists(atPath: own) { return URL(fileURLWithPath: own) }
+            return URL(fileURLWithPath: Supervisor.launcherDir + "/logs/core.log")
         case "launcher": return Log.startAll.url
         default: return Log.app.url
         }

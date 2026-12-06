@@ -298,6 +298,23 @@ def match_lock_reply(text: Any) -> str | None:
     return None
 
 
+# COREHEALTH: called when a POST to the hub fails to connect or times out (core down or hung). The bridge
+# sets it to core_status.core_unreachable (marks the core offline, speaks the fixed line once). Never raises.
+on_core_unreachable: Callable[[], Any] | None = None
+
+
+def _core_unreachable(exc: BaseException) -> None:
+    if not isinstance(exc, OSError) or isinstance(exc, urllib.error.HTTPError):
+        return
+    hook = on_core_unreachable
+    if hook is None:
+        return
+    try:
+        hook()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def send_lock_reply(answer: str, *, poster: Callable[[str, dict[str, Any], float], dict[str, Any]] | None = None,
                     hub_url: str = HUB_URL, timeout_s: float = 1.0) -> bool:  # fmt: skip
     """POST /lock/voice. True when the core used the answer (the study lock card was open). Never raises."""
@@ -306,6 +323,7 @@ def send_lock_reply(answer: str, *, poster: Callable[[str, dict[str, Any], float
         return bool(reply.get("handled"))
     except Exception as exc:  # noqa: BLE001 - core down: the turn goes to the LLM as usual
         log.info("intent: lock/voice not delivered (%s)", type(exc).__name__)
+        _core_unreachable(exc)
         return False
 
 
@@ -361,6 +379,7 @@ def send_intent(
             log.warning("intent: task_done answered %s", code)
         except Exception as exc:  # noqa: BLE001
             log.info("intent: task_done not delivered (%s)", type(exc).__name__)
+            _core_unreachable(exc)
         return "failed"
     if action.get("type") == "study":  # AMA-22: study/sleep mode lives in the core only (no hands fallback)
         op = action.get("op")
@@ -373,7 +392,9 @@ def send_intent(
             log.warning("intent: study/%s answered %s", op, code)
         except Exception as exc:  # noqa: BLE001
             log.warning("intent: study/%s not delivered (%s); is the core running?", op, type(exc).__name__)
+            _core_unreachable(exc)
         return "failed"
+    hub_error: BaseException | None = None
     try:
         try:
             code = poster(f"{hub_url}/intent/action", action, timeout_s)
@@ -384,10 +405,17 @@ def send_intent(
             log.warning("intent: hub answered %s for %s; trying hands", code, action)
         except OSError as exc:
             log.info("intent: hub not reachable (%s); trying hands", type(exc).__name__)
+            hub_error = exc
         code = poster(f"{hands_url}/action", action, timeout_s)
-        return "hands" if 200 <= code < 300 else "failed"
+        if 200 <= code < 300:
+            return "hands"
+        if hub_error is not None:
+            _core_unreachable(hub_error)
+        return "failed"
     except Exception as exc:  # noqa: BLE001 - never disturb the conversation
         log.warning("intent: send failed: %s: %s", type(exc).__name__, exc)
+        if hub_error is not None:
+            _core_unreachable(hub_error)
         return "failed"
 
 

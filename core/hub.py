@@ -4,6 +4,8 @@
                 `: heartbeat` comment every `heartbeat_s`. On connect the client first gets
                 `event: state` (snapshot) and then the actions that rebuild the current state.
 - GET  /state   the same snapshot as JSON.
+- GET  /health  {"ok": true, "pid", "uptime_s"} at once: no lock, no pipeline, no feature code
+                (COREHEALTH: the app's supervisor and the OLV bridge use it to tell a hung core).
 - POST routes   feature callbacks registered with `hub.on("phone/answer", fn)`; unregistered
                 known routes answer 404 {"error": "not wired"}. /overlay/clear is built in.
 
@@ -15,8 +17,10 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import queue
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -101,6 +105,11 @@ class HubState:
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    # COREHEALTH2: the default listen backlog is 5. A stopped (SIGSTOP) or stuck process never accepts, so
+    # a few probe connections fill it and further connects fail: the supervisor then saw "not listening"
+    # instead of "hung". 128 (the macOS somaxconn default) keeps connects succeeding long enough for the
+    # /health timeouts to tell "hung".
+    request_queue_size = 128
     hub: Hub
 
 
@@ -121,6 +130,11 @@ class Hub:
         self._get_q_routes: dict[str, Callable[[dict[str, str]], dict[str, Any]]] = {}
         self._server: _Server | None = None
         self._thread: threading.Thread | None = None
+        self._started = time.monotonic()
+
+    def health(self) -> dict[str, Any]:
+        """GET /health. Touches nothing shared (no lock, no route, no pipeline)."""
+        return {"ok": True, "pid": os.getpid(), "uptime_s": round(time.monotonic() - self._started, 1)}
 
     # --- lifecycle --------------------------------------------------------------------
 
@@ -315,7 +329,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         path, _, qs = self.path.partition("?")
         path = path.rstrip("/")
-        if path == "/events":
+        if path == "/health":
+            self._json(200, self.server.hub.health())
+        elif path == "/events":
             self._events()
         elif path == "/state":
             self._json(200, self.server.hub.snapshot())

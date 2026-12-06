@@ -64,6 +64,8 @@ final class RotatingLog: @unchecked Sendable {
 enum Log {
     static let app = RotatingLog(url: RotatingLog.directory.appendingPathComponent("app.log"))
     static let startAll = RotatingLog(url: RotatingLog.directory.appendingPathComponent("start-all.log"))
+    /// COREHEALTH: output of a core the app started on its own (`uv run amadeus run`).
+    static let coreSupervised = RotatingLog(url: RotatingLog.directory.appendingPathComponent("core-supervised.log"))
 
     static func info(_ s: String) { app.line("[info] " + s) }
     static func warn(_ s: String) { app.line("[warn] " + s) }

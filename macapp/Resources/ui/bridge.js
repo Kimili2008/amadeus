@@ -53,6 +53,7 @@
         case "attached": return { cls: "", word: "RUN" };
         case "starting": return { cls: "wait", word: "START" };
         case "restarting": return { cls: "wait", word: "RST" };
+        case "hung": return { cls: "err", word: "HUNG" };   // COREHEALTH: listening, /health unanswered
         case "error": return { cls: "err", word: "ERR" };
         default: return { cls: "stop", word: "STOP" };
       }

@@ -21,6 +21,7 @@ from core.hands import HandsClient
 from core.hub import Hub, post_to_hub
 from core.clock import Clock, FakeClock, SystemClock
 from core.config import DEFAULT_CONFIG_PATH, AmadeusConfig, load_config
+from core.corelog import core_log
 from core.debounce import Debouncer
 from core.events import CalendarPoller, CalendarSource, Event, StubCalendar, TimerSource, UserSpeechSource
 from core.llm.base import ChatMessage, LLMClient
@@ -181,6 +182,15 @@ def cmd_run(
 ) -> int:
     """Live loop: real clock, macOS activity sources, output to OLV (or the console)."""
     cfg = load_config(args.config)
+    # COREHEALTH: output also to data/logs/core.log (rotating); `kill -USR1 <pid>` dumps all stacks there.
+    with core_log(cfg.resolve(cfg.paths.log_dir)):
+        return _run(cfg, args, sleep=sleep, clock=clock, sources=sources, sink=sink, llm=llm)
+
+
+def _run(
+    cfg: AmadeusConfig, args: argparse.Namespace, *, sleep: Any, clock: Clock | None,
+    sources: list[Any] | None, sink: OutputSink | None, llm: LLMClient | None,
+) -> int:  # fmt: skip
     clock = clock or SystemClock()
     if llm is None:
         if args.llm == "fake":

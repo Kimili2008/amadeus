@@ -26,6 +26,7 @@ This file runs inside OLV's Python environment; it is loaded by
 
 import asyncio
 import json
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -70,8 +71,39 @@ def remember(context: Any, clean: str) -> None:
         )  # fmt: skip
 
 
+# Bilingual fixed lines ("[tag] Japanese ||EN|| English"), handled like a normal bilingual turn in OLV
+# (src/open_llm_vtuber/utils/bilingual.py): the Japanese is spoken, the English is the display text
+# (subtitle + chat bubble), and history / memory keep "Japanese ||EN|| English". Same marker and tag
+# patterns as bilingual.py; repeated here so this stays importable (and testable) without OLV.
+MARKER = "||EN||"
+_MARKER_RE = re.compile(r"\|\|\s*EN\s*\|\|", re.IGNORECASE)
+_TAG_RE = re.compile(r"\[[A-Za-z_]{2,20}\]")
+
+
+def strip_tags(text: str) -> str:
+    """Remove [emotion] tags and tidy spaces (as bilingual.strip_tags)."""
+    return " ".join(_TAG_RE.sub("", text or "").split())
+
+
+def bilingual_parts(text: str) -> list[tuple[str, str]] | None:
+    """[(raw Japanese with its tags, English)] per line, or None when no line has the marker."""
+    if not _MARKER_RE.search(text or ""):
+        return None
+    parts: list[tuple[str, str]] = []
+    for line in (text or "").splitlines():
+        if not line.strip():
+            continue
+        m = _MARKER_RE.search(line)
+        if m:
+            parts.append((line[: m.start()].strip(), strip_tags(line[m.end() :])))
+        else:
+            parts.append((line.strip(), ""))
+    return parts
+
+
 async def speak_line(ws_handler: Any, client_uid: str, text: str) -> None:
-    """One proactive turn: start signal, TTS + expression, playback wait, end signal."""
+    """One proactive turn: start signal, TTS + expression, playback wait, end signal.
+    Lines with ||EN|| are split as in a normal bilingual turn (Japanese spoken, English shown)."""
     from src.open_llm_vtuber.agent.output_types import Actions, DisplayText
     from src.open_llm_vtuber.conversations.conversation_utils import finalize_conversation_turn
     from src.open_llm_vtuber.conversations.tts_manager import TTSTaskManager
@@ -79,19 +111,37 @@ async def speak_line(ws_handler: Any, client_uid: str, text: str) -> None:
     context = ws_handler.client_contexts[client_uid]
     send = ws_handler.client_connections[client_uid].send_text
     cc = context.character_config
-    clean, expressions = split_emotions(context.live2d_model, text)
+    parts = bilingual_parts(text)
     tts = TTSTaskManager()
     await send(json.dumps({"type": "control", "text": "conversation-chain-start"}))
-    await tts.speak(
-        tts_text=clean,
-        display_text=DisplayText(text=clean, name=cc.character_name, avatar=cc.avatar),
-        actions=Actions(expressions=expressions or None),
-        live2d_model=context.live2d_model,
-        tts_engine=context.tts_engine,
-        websocket_send=send,
-    )
+    if parts is None:  # no marker: as before
+        clean, expressions = split_emotions(context.live2d_model, text)
+        await tts.speak(
+            tts_text=clean,
+            display_text=DisplayText(text=clean, name=cc.character_name, avatar=cc.avatar),
+            actions=Actions(expressions=expressions or None),
+            live2d_model=context.live2d_model,
+            tts_engine=context.tts_engine,
+            websocket_send=send,
+        )
+        history = clean
+    else:
+        lines: list[str] = []
+        for raw_jp, english in parts:
+            jp, expressions = split_emotions(context.live2d_model, raw_jp)
+            jp = strip_tags(jp)
+            await tts.speak(
+                tts_text=jp,  # Japanese only (an empty string sends a silent display payload)
+                display_text=DisplayText(text=english or jp, name=cc.character_name, avatar=cc.avatar),
+                actions=Actions(expressions=expressions or None),
+                live2d_model=context.live2d_model,
+                tts_engine=context.tts_engine,
+                websocket_send=send,
+            )
+            lines.append(f"{jp} {MARKER} {english}" if english else jp)
+        history = "\n".join(lines)
     await finalize_conversation_turn(tts_manager=tts, websocket_send=send, client_uid=client_uid)
-    remember(context, clean)
+    remember(context, history)
 
 
 def _log_failure(task: "asyncio.Task[None]") -> None:
@@ -225,6 +275,21 @@ def install_speech_intent_hook() -> bool:
     return True
 
 
+def install_core_status() -> None:
+    """COREHEALTH: a hub POST that cannot connect marks the core offline and speaks the fixed
+    "the core isn't running" line once (core_status.py). Wired here only, in the OLV process,
+    so the test suite never speaks through a real OLV."""
+    from loguru import logger
+
+    import core_status
+    import intent
+
+    core_status.log = logger
+    intent.on_core_unreachable = core_status.core_unreachable
+    core_status.STATUS.enabled = True
+    core_status.STATUS.poll()  # first /health check in the background
+
+
 def init_client_ws_route_with_bridge(default_context_cache: Any) -> Any:
     """Drop-in replacement for OLV's routes.init_client_ws_route (v1.2.1)."""
     from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -251,5 +316,6 @@ def init_client_ws_route_with_bridge(default_context_cache: Any) -> Any:
     add_amadeus_routes(router, ws_handler)
     install_llm_actions(default_context_cache)
     install_speech_intent_hook()
+    install_core_status()
     logger.info("Amadeus bridge enabled: POST /amadeus/speak, GET /amadeus/status")
     return router

@@ -53,6 +53,8 @@ CARD_PHASES = ("card", "list", "countdown")  # voice answers are accepted only w
 VOICE_ANSWERS = ("confirm", "cancel")
 
 # Fixed lines (Japanese with ||EN|| subtitles, as Kurisu speaks; escaped: the repository is ASCII only).
+# COREHEALTH: the "core isn't running" line is integrations/olv/core_status.py CORE_DOWN_LINE (the bridge
+# says it exactly when this core is down, so it cannot live here at runtime). v0.8 moves both.
 # "Two hours, until HH:MM. Locking in five seconds."
 CONFIRM_LINE = (
     "[neutral] \u4e8c\u6642\u9593\u3001{hhmm}\u307e\u3067\u306d\u30025\u79d2\u5f8c\u306b\u30ed\u30c3\u30af"
