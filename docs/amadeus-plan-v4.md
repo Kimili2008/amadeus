@@ -71,11 +71,12 @@ Revision date: 2026-12-05 · Supersedes: v3 (`amadeus-plan-v3.md`, 2026-12-01), 
   - Websites: a marked `/etc/hosts` section plus a pf anchor with resolved IPs (saved in the state file so they apply at once after a reboot; lookups retry every 10 s until they succeed). Apps: killed by bundle ID every 2 s.
   - Always unlocks on time: at the end time, on daemon start, and from a 60 s launchd cleanup job.
   - Honest limit: an admin who is determined can still undo it; the product says "cannot be ended early", not "impossible to bypass".
-- **Calendar read** (EventKit), **web search**, **proactive speech through the Gatekeeper**, **call UI** on the mini phone.
+- **Calendar read** (EventKit), **web search**, **proactive speech through the Gatekeeper** (OLV idle speech default raised to 1 hour), **call UI** on the mini phone.
+- **Public source:** the app copy in `macapp/` (English labels only, no Steins;Gate assets) and the lock helper source in `macapp/lockhelper/`.
 
 ### 3.3 v0.5 close-out
 
-Late-night call manual test; study-to-sleep hand-over test; reboot during a lock; a longer default proactive-speech interval; a v0.5 close-out note. Clickable search sources move to the v0.8 UI.
+Done: late-night calls tested on 2026-12-06 (call 2 rang at the planned 00:16:43 and was answered), idle speech default 1 hour, `macapp/` synced. Remaining: study-to-sleep hand-over test, reboot during a lock, a v0.5 close-out note. By Kimi's decision M2 (briefing, calendar writes) and M4 (Dispatcher) are not part of v0.5. Clickable search sources move to the v0.8 UI.
 
 ---
 
@@ -252,6 +253,10 @@ Moved from v0.5 to **v1.x**. The v3 §6 design is unchanged: Claude Code worker 
 | v0.8 | Own core + plugins | 8.1 memory · 8.2 mockups, plugin format, core design · 8.3 own core with tools and permissions · 8.4 UI out of OLV, default and Steins;Gate plugins · 8.5 voice without OLV | Everything works without OLV's brain; switching plugins changes no feature or data | About 6-10 weeks |
 | v1.0 | Student beta | 1.1 diagnosis calibration · 1.2 diagnosis self-test · 1.3 startup briefing · 1.4 Mac package · 1.5 name, Steam "coming soon" page, 5-10 student beta | Most common metacognitive problems decrease; a student installs in 10 minutes | About one term |
 | v1.x | Public release | Steam (Mac), subscription, Workshop, Windows, Dispatcher | To be set | To be set |
+
+**Checkpoint after 8.3:** if the own core is not clearly better than OLV in daily use, voice stays on OLV for now and the time goes to memory and thinking diagnosis instead of 8.5.
+
+**Learning alongside v0.8:** the study plan in v3 §10.3 (revised 2026-12-05: MCP, streaming, context, errors, permissions, evaluation, weekly deliverables) and [`harness-topic-list.md`](harness-topic-list.md) cover what the own core needs; work through the matching topics before each milestone.
 
 Working method: Claude Code implements each milestone from a brief in an interactive session; the coordinator writes designs, briefs and reviews; Kimi tests and decides. Every milestone ends with a manual test document and a commit.
 
