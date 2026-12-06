@@ -1,0 +1,88 @@
+# Amadeus Lock blocklist (draft v1, 2026-12-04)
+# Categories mirror the Freedom category filters Kimi uses. Domains marked "from Freedom" were read from
+# the Freedom dashboard tooltips on 2026-12-04. Lines marked "added" are additions for UK/China use.
+# Blocking is per domain (a domain blocks its subdomains); paths like bbc.co.uk/news cannot be blocked alone. Messaging is OFF by default: Kimi tells Kurisu what to add.
+
+modes:
+  study:  [social, meta, video, games, time_wasters, shopping, news, politics, sports, blogs, dating, gambling, adult]
+  sleep:  [social, meta, video, games, time_wasters, shopping, news, politics, sports, blogs, dating, gambling, adult,
+           food_delivery, search_engines, ai]
+  # never in either mode by default: messaging (user opt-in by voice)
+
+categories:
+  social:            # from Freedom
+    sites: [9gag.com, classmates.com, facebook.com, instagram.com, meetup.com, pinterest.com, reddit.com,
+            snapchat.com, swarmapp.com, threads.net, tumblr.com, twitter.com, vine.co, vk.com, x.com,
+            xiaohongshu.com, weibo.com, douban.com, tiktok.com, douyin.com]          # last five added
+  meta:              # from Freedom: Facebook, Instagram, Messenger, WhatsApp. Messenger/WhatsApp left out (messaging is opt-in)
+    sites: [facebook.com, instagram.com, threads.net]
+  messaging:         # from Freedom; OFF unless Kimi asks
+    sites: [discord.com, instagram.com, line.me, messenger.com, skype.com, slack.com, snapchat.com, t.me,
+            telegram.org, viber.com, wechat.com, whatsapp.com]
+    apps:  [com.hnc.Discord, com.tinyspeck.slackmacgap, ru.keepcoder.Telegram, com.tencent.xinWeChat, net.whatsapp.WhatsApp]
+  search_engines:    # from Freedom (196 google.* country domains collapsed to the ones that matter here)
+    sites: [bing.com, duckduckgo.com, yahoo.com, google.com, google.co.uk, google.com.hk, baidu.com]   # baidu added
+  news:              # from Freedom
+    sites: [abcnews.go.com, arstechnica.com, bbc.com, bloomberg.com, breitbart.com, businessinsider.com, buzzfeed.com,
+            cbsnews.com, cnbc.com, cnn.com, dailymail.co.uk, feedly.com, forbes.com, foxnews.com, huffingtonpost.com,
+            huffpost.com, independent.co.uk, latimes.com, macrumors.com, msn.com, msnbc.com, nbcnews.com,
+            news.google.com, newyorker.com, npr.org, nydailynews.com, nymag.com, nypost.com, nytimes.com, people.com,
+            politico.com, reuters.com, salon.com, slate.com, spiegel.de, telegraph.co.uk, theatlantic.com,
+            theguardian.com, theverge.com, usatoday.com, vice.com, washingtonpost.com, wired.com, wsj.com,
+            sky.com, toutiao.com]                                        # last three added
+  politics:          # from Freedom
+    sites: [538.com, abcnews.com, aljazeera.com, boingboing.net, brookings.edu, commondreams.org, crowdpac.com,
+            dailycaller.com, dailydot.com, dailykos.com, donaldjtrump.com, drudgereport.com, electoral-vote.com,
+            firstlook.org, fivethirtyeight.com, freerepublic.com, fusion.net, hillaryclinton.com, indymedia.org,
+            infowars.com, nationalreview.com, news.yahoo.com, newsmax.com, politifact.com, realclearpolitics.com,
+            reason.com, redstate.com, rt.com, talkingpointsmemo.com, theblaze.com, thehill.com, theintercept.com,
+            thenation.com, thinkprogress.org, time.com, townhall.com, usnews.com, vox.com, washingtontimes.com, wnd.com]
+  shopping:          # from Freedom
+    sites: [amazon.com, asos.com, backcountry.com, barnesandnoble.com, bedbathandbeyond.com, bestbuy.com, ebay.com,
+            etsy.com, gap.com, gymshark.com, homedepot.com, jcrew.com, kohls.com, macys.com, newegg.com, oldnavy.com,
+            pier1.com, sephora.com, target.com, walmart.com, wayfair.com,
+            amazon.co.uk, ebay.co.uk, argos.co.uk, taobao.com, tmall.com, jd.com, pinduoduo.com, shein.com, temu.com]  # added
+  video:             # Freedom "TV/Video"
+    sites: [abc.go.com, cbs.com, crackle.com, dailymotion.com, directvnow.com, disneyplus.com, fox.com, fubo.tv,
+            hbo.com, hulu.com, max.com, nbc.com, netflix.com, philo.com, playstation.com, primevideo.com, sho.com,
+            sling.com, starz.com, twitch.tv, view.yahoo.com, vimeo.com, xfinity.com, youtube.com,
+            bilibili.com, iqiyi.com, youku.com, v.qq.com, mgtv.com, channel4.com, itv.com]   # added
+    apps:  [com.netflix.Netflix, tv.danmaku.bilibili]
+  sports:            # from Freedom
+    sites: [bleacherreport.com, cbssports.com, deadspin.com, espn.com, fansided.com, foxsports.com, mlb.com,
+            n.rivals.com, nba.com, nbcsports.com, ncaa.com, profootballweekly.com, rantsports.com, sbnation.com,
+            scout.com, si.com, sportingnews.com, sports.yahoo.com, thepostgame.com, yardbarker.com, hupu.com]   # hupu added
+  blogs:             # from Freedom
+    sites: [beppegrillo.it, blogspot.com, boingboing.com, dooce.com, engadget.com, gizmodo.com, icanhascheezburger.com,
+            jezebel.com, kottke.org, lifehacker.com, mashable.com, medium.com, perezhilton.com, techcrunch.com, tmz.com,
+            typepad.com, wordpress.com]
+  food_delivery:     # Freedom lists brands only; UK/China domains added
+    sites: [deliveroo.co.uk, ubereats.com, just-eat.co.uk, doordash.com, grubhub.com, glovoapp.com, ele.me, meituan.com]
+  games:             # from Freedom
+    sites: [addictinggames.com, agame.com, alfy.com, arcadestreet.com, armorgames.com, bigfishgames.com, chess.com,
+            freeonlinegames.com, freewebarcade.com, games.com, king.com, kongregate.com, miniclip.com, pogo.com,
+            shockwave.com, y8.com, yahoogames.tumblr.com, store.steampowered.com, steamcommunity.com, epicgames.com]
+    apps:  [com.valvesoftware.steam, com.epicgames.EpicGamesLauncher]
+  time_wasters:      # from Freedom
+    sites: [boredpanda.com, cracked.com, imdb.com, mentalfloss.com, news.ycombinator.com, quora.com, thechive.com,
+            theoatmeal.com, theonion.com, uncrate.com, waitbutwhy.com, zergnet.com, zhihu.com]          # zhihu added
+  dating:            # from Freedom
+    sites: [badoo.com, blackpeoplemeet.com, bumbcdn.com, bumble.com, chemistry.com, christianmingle.com,
+            coffeemeetsbagel.com, datehookup.com, eharmony.com, elitesingles.com, girlfriendsmeet.com, grindr.com,
+            her.com, hinge.co, howaboutwe.com, jdate.com, match.com, okcupid.com, ourtime.com, pof.com,
+            seniorpeoplemeet.com, speeddate.com, theinnercircle.co, tinder.com, zoosk.com]
+  gambling:          # Freedom gives no list ("popular gambling sites"); to be filled
+    sites: [bet365.com, williamhill.com, paddypower.com, betfair.com, skybet.com, pokerstars.com]
+  adult:             # Freedom gives no list ("popular adult sites"); fill from a public blocklist in phase 2
+    sites: []
+  ai:                # from Freedom; blocked in sleep only (study needs it)
+    sites: [character.ai, chat.deepseek.com, chat.mistral.ai, chat.openai.com, chatgpt.com, claude.ai,
+            copilot.microsoft.com, gemini.google.com, grok.com, meta.ai, notebooklm.google.com, perplexity.ai, pi.ai,
+            poe.com, replika.com, you.com]
+
+# Never blocked, checked in code before any rule is applied (spec section 2.2)
+always_allow:
+  sites: [ox.ac.uk, canvas.ox.ac.uk, outlook.office.com, office.com, microsoftonline.com, apple.com, icloud.com,
+          openrouter.ai, fish.audio, localhost]
+  apps:  [com.apple.mobilephone, com.apple.FaceTime, com.apple.MobileSMS, com.apple.mail, com.apple.systempreferences,
+          com.apple.finder, com.apple.Terminal, com.apple.ActivityMonitor, com.kimi.amadeus]

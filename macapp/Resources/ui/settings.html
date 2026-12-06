@@ -21,6 +21,9 @@
   .hk { display: flex; align-items: center; min-height: 56px; border-bottom: 1px dashed var(--lcd-faint); }
   .hk.last { border-bottom: 0; }
   .hk .lbl { width: 196px; font: 15px/20px var(--dot); flex-shrink: 0; }
+  .hk .seg2 { font: 16px var(--seg); margin-right: 14px; }
+  .hk.ro { opacity: .45; }
+  .hk.ro .box { cursor: default; }
   .hk .lbl small { display: block; font-size: 12px; line-height: 16px; color: var(--lcd-dim); text-shadow: none; }
   .hk .keysrow { display: flex; align-items: center; }
   .hk .clr { margin-left: auto; font: 12px var(--dot); color: var(--lcd-dim); text-shadow: none; letter-spacing: .1em; cursor: pointer; padding-left: 12px; white-space: nowrap; }
@@ -98,7 +101,7 @@
       <div class="lcd-status" id="status"></div>
       <div class="titlebar inv">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4.5" y="4.5" width="7" height="7"/><path d="M8 1v3M8 12v3M1 8h3M12 8h3"/></svg>
-        &#x8a2d;&#x5b9a; SETTINGS<span class="r" id="secnum">1-6</span></div>
+        SETTINGS<span class="r" id="secnum">1-6</span></div>
       <div class="cols" style="height:460px;">
         <ul class="list menu" id="menu"></ul>
         <div class="pane" id="pane"></div>
@@ -116,14 +119,14 @@
   const $ = (s) => document.querySelector(s);
   const E = AM.esc;
   const SECTIONS = [
-    { n: 1, name: "SERVICES", jp: "\u30b5\u30fc\u30d3\u30b9" },
-    { n: 2, name: "CALENDAR", jp: "\u30ab\u30ec\u30f3\u30c0\u30fc" },
-    { n: 3, name: "BEHAVIOUR", jp: "\u52d5\u4f5c" },
-    { n: 4, name: "HOTKEYS", jp: "\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8" },
-    { n: 5, name: "DEVELOPER", jp: "\u958b\u767a" },
-    { n: 6, name: "ABOUT", jp: "\u60c5\u5831" },
+    { n: 1, name: "SERVICES", jp: "" },
+    { n: 2, name: "CALENDAR", jp: "" },
+    { n: 3, name: "BEHAVIOUR", jp: "" },
+    { n: 4, name: "HOTKEYS", jp: "" },
+    { n: 5, name: "DEVELOPER", jp: "" },
+    { n: 6, name: "ABOUT", jp: "" },
   ];
-  const IDLE_STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600];
+  const IDLE_STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200, 1800, 2700, 3600];
   const COOL_STEPS = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60];   // AMA-23 call cooldown, minutes
   const WHEN = ["hidden", "mini", "locked"];
   const HOTKEY_ROWS = [
@@ -141,7 +144,7 @@
   let row = parseInt(AM.param("row") || "0", 10) || 0;   // selected row in the pane
   let sizePart = 0;       // which of the 3 SIZE bindings is targeted
 
-  function fmtIdle(s) { return s >= 60 ? (s % 60 === 0 ? (s / 60) + "m" : Math.floor(s / 60) + "m" + (s % 60) + "s") : s + "s"; }
+  function fmtIdle(s) { return s >= 3600 && s % 3600 === 0 ? (s / 3600) + "h" : s >= 60 ? (s % 60 === 0 ? (s / 60) + "m" : Math.floor(s / 60) + "m" + (s % 60) + "s") : s + "s"; }
 
   /* ---------------- left menu ---------------- */
   function renderMenu(s) {
@@ -207,12 +210,12 @@
       st === "granted" ? `<span class="box off" data-btn="calRefresh">REFRESH</span>` : `<span class="box on" data-btn="calOpenSettings">OPEN SETTINGS</span>`;
     h += `<div class="hk row" data-act="${st === "granted" ? "calRefresh" : (st === "notDetermined" || st === "writeOnly" ? "calRequest" : "calOpenSettings")}"><span class="lbl">ACCESS<small>EventKit, read-only</small></span><span class="stt ${cls}"><i></i>${word}</span><span class="clr">${btn}</span></div>`;
     if (st === "granted") {
-      h += `<div class="sub">CALENDARS \u4e00\u89a7</div><ul class="cals">`;
+      h += `<div class="sub">CALENDARS</div><ul class="cals">`;
       (c.calendars || []).forEach((k) => {
         h += `<li class="row" data-act="calToggle:${E(k.id)}"><span class="chk ${k.on ? "on" : ""}"></span><span class="swatch" style="background:${E(k.color || "#ffb43c")}"></span>${E(k.title)}<span class="r d" style="margin-left:auto;font-size:12px">${E(k.source || "")}</span></li>`;
       });
       if (!(c.calendars || []).length) h += `<li class="d">no calendars</li>`;
-      h += `</ul><div class="sub">TODAY \u4eca\u65e5</div>`;
+      h += `</ul><div class="sub">TODAY</div>`;
       const evs = c.today || [];
       if (!evs.length) h += `<div class="note">Nothing today in the ticked calendars.</div>`;
       evs.forEach((e) => {
@@ -229,9 +232,9 @@
     let h = head(3, "How she behaves on the desktop.");
     const v = s.idleSeconds || 60;
     h += `<div class="hk row" data-act="idleUp" data-lr="idle" style="height:auto; padding:8px 0;"><span class="lbl">IDLE INTERVAL<small>silence before she speaks up</small></span>` +
-      `<span style="display:flex; flex-direction:column;"><span class="val"><span class="stepper" data-btn="idleDown">−</span><span class="big">${v < 60 ? v : (v % 60 === 0 ? v / 60 : Math.floor(v / 60) + ":" + AM.pad2(v % 60))}</span><span class="unit">${v >= 60 ? "MIN" : "SEC"}</span><span class="stepper" data-btn="idleUp">+</span></span>` +
+      `<span style="display:flex; flex-direction:column;"><span class="val"><span class="stepper" data-btn="idleDown">−</span><span class="big">${v >= 3600 && v % 3600 === 0 ? v / 3600 : v < 60 ? v : (v % 60 === 0 ? v / 60 : Math.floor(v / 60) + ":" + AM.pad2(v % 60))}</span><span class="unit">${v >= 3600 && v % 3600 === 0 ? "H" : v >= 60 ? "MIN" : "SEC"}</span><span class="stepper" data-btn="idleUp">+</span></span>` +
       `<input class="lcdr" id="idleRange" type="range" min="0" max="${IDLE_STEPS.length - 1}" step="1" value="${Math.max(0, IDLE_STEPS.indexOf(IDLE_STEPS.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a)))}"></span>` +
-      `<span class="clr d">5 s … 10 min</span></div>`;
+      `<span class="clr d">5 s … 1 h</span></div>`;
     const tog = (act, lbl, sub, on, extra) => `<div class="hk row" data-act="${act}"><span class="lbl">${lbl}<small>${sub}</small></span><span class="box ${on ? "on" : "off"}" data-btn="${act}">${on ? "ON" : "OFF"}</span><span class="clr">${extra || ""}</span></div>`;
     h += tog("proactive", "PROACTIVE TALK", "OLV ‘speak when idle’", s.proactive, "OLV setting");
     h += tog("onTop", "ALWAYS ON TOP", "float above other windows", s.onTop);
@@ -241,13 +244,31 @@
     h += `<p class="note">The interval is OLV's own frontend setting (localStorage <b>proactiveSpeakSettings.idleSecondsToSpeak</b>, OLV default 5 s). ` +
       `The app writes it before OLV's page starts, so a change applies at the next companion reload (Developer ▸ RELOAD).</p>`;
     h += secCalls(s, tog);
+    h += secLocks(s, tog);
+    return h;
+  }
+
+  /* LOCK1: study lock. Your own "I want to study" always shows the card; this only turns her own proposals off. */
+  function secLocks(s, tog) {
+    const k = s.locks || {};
+    let h = `<div class="sub">LOCK</div>`;
+    h += tog("proposeLocks", "PROPOSE LOCKS", "offer a lock when study starts", k.propose !== false, k.propose !== false ? "" : "off = she never asks");
+    /* LOCK3: nightly sleep lock (the root helper keeps the rule). Greyed and refused while any lock runs. */
+    const sl = k.sleep || {}, ro = !!sl.readOnly, on = !!sl.enabled;
+    const box = ro ? `<span class="box dis">${on ? "ON" : "OFF"}</span>` :
+      `<span class="box ${on ? "on" : "off"}" data-btn="sleepLock">${sl.busy ? "…" : (on ? "ON" : "OFF")}</span>`;
+    const rt = sl.error && sl.error !== "locked" ? `FAILED: ${E(sl.error)}` : "edits apply from tomorrow";
+    h += `<div class="hk row${ro ? " ro" : ""}" data-act="${ro ? "" : "sleepLock"}"><span class="lbl">SLEEP LOCK<small>every night, local time</small></span>` +
+      `<span class="seg2">${E(sl.window || "00:00 – 06:00")}</span>${box}<span class="clr">${rt}</span></div>`;
+    /* NIGHT: late-night "go to sleep" calls around 00:00 (default on) */
+    h += tog("lateNightCalls", "LATE-NIGHT CALLS", "", k.night !== false, "");
     return h;
   }
 
   /* AMA-23: while she is away (hidden, mini, screen locked) the idle line is held back and she calls instead */
   function secCalls(s, tog) {
     const c = s.calls || {};
-    let h = `<div class="sub">CALLS \u7740\u4fe1</div>`;
+    let h = `<div class="sub">CALLS</div>`;
     h += tog("callsEnabled", "PHONE CALLS", "away: ring, don't talk", c.enabled, c.enabled ? "" : "away = silent");
     const w = c.when || {};
     const opts = WHEN.map((k) => `<span class="box ${w[k] ? "on" : "off"}" data-btn="callWhen:${k}">${k.toUpperCase()}</span>`).join("");

@@ -15,6 +15,8 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     let calendar = CalendarService()
     let hub = HubClient()
     let call = CallController()   // AMA-23
+    let lock = LockController()   // LOCK1 study lock
+    let night = NightCalls()      // NIGHT late-night calls
 
     private var recording: HotkeyAction?
     private var recordMonitor: Any?
@@ -33,13 +35,17 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         buildMainMenu()
 
         companion = CompanionController()
-        companion.onChange = { [weak self] in self?.statePush(); self?.call.presenceChanged() }
+        companion.onChange = { [weak self] in self?.statePush(); self?.call.presenceChanged(); self?.lock.windowChanged() }
         companion.onPageCommand = { [weak self] cmd, body in self?.handlePageCommand(cmd, body) }
+        companion.onPageLoad = { [weak self] in self?.lock.pageLoaded() }
         companion.clickThrough = settings.startClickThrough
         call.companion = companion
-        call.baseLevel = { [weak self] in self?.companion.window.level ?? .floating }
         call.onChange = { [weak self] in self?.statePush() }
+        call.lock = lock
         call.start()
+        lock.companion = companion
+        lock.call = call
+        lock.onChange = { [weak self] in self?.statePush() }
         applyLevel()
 
         dimmer.onChange = { [weak self] in self?.applyLevel(); self?.statePush() }
@@ -59,6 +65,11 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         companion.start()
         hub.onAction = { [weak self] body in self?.handleHubAction(body) }
         hub.start()
+        lock.start()   // LOCK1: polls the root helper every 5 s and reports to the core
+        night.call = call
+        night.lock = lock
+        night.start()  // NIGHT: late-night calls around 00:00
+        FocusShortcut.shared.offerOnLaunchIfNeeded()
 
         if settings.permissionsDone {
             companion.show()
@@ -228,6 +239,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
             "hotkeyError": hkErr ?? NSNull(),
             "calendar": calendar.json(),
             "calls": call.json(),
+            "locks": lock.json(),
             "perms": ["mic": Permissions.mic, "ax": Permissions.accessibility, "cal": calendar.status],
         ]
     }
@@ -330,6 +342,17 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         case "ringChoose": call.chooseFile(above: settingsWin?.window)
         case "ringReveal": call.revealFolder()
         case "callTest": call.testCall()
+        // LOCK1
+        case "proposeLocks":
+            settings.proposeLocks = flag(body, settings.proposeLocks)
+            Log.info("lock: propose locks = \(settings.proposeLocks)")
+            lock.settingsChanged()
+        case "sleepLock":   // LOCK3: Settings ▸ SLEEP LOCK (read-only while a lock runs)
+            lock.toggleSleepRule()
+        case "lateNightCalls":   // NIGHT
+            settings.lateNightCalls = flag(body, settings.lateNightCalls)
+            Log.info("night: late-night calls = \(settings.lateNightCalls)")
+            statePush()
         case "permissions": showPermissions()
         case "permMic": Permissions.requestMic { [weak self] in self?.statePush() }
         case "permAx": Permissions.requestAccessibility()
@@ -358,8 +381,12 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         case "mute":
             // {"on": true} = mute the mic, {"on": false} = unmute, no "on" = toggle
             if let on = body["on"] as? Bool { companion.setMic(!on) } else { companion.setMic(nil) }
+        case "callAnswer": call.answer()     // AMA-23: the small phone's lid was opened while a call was on screen
+        case "callDecline": if call.phase == .missed { call.dismiss() } else { call.decline() }   // AMA-23: Esc
         case "proactiveSuppressed":   // AMA-23: the page held back an idle line because she is away
             call.proactiveSuppressed(pageMini: body["mini"] as? Bool ?? false)
+        case "lockKey":   // LOCK1: CANCEL / OK / LIST on the study lock card
+            if let k = body["key"] as? String { lock.pageKey(k) }
         default: break
         }
         statePush()
@@ -394,7 +421,17 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     }
 
     private func handleHubAction(_ body: [String: Any]) {
-        guard body["type"] as? String == "window_self" else { return }
+        let kind = body["type"] as? String ?? ""
+        // LOCK1: study lock hints from the core (core/lock.py); never replayed
+        if kind == "lock_card" { lock.openCard(reason: body["reason"] as? String ?? "user", show: body["show"] as? String); return }
+        if kind == "lock_voice_confirm" { lock.voiceConfirm(seconds: (body["seconds"] as? NSNumber)?.intValue ?? 5); return }
+        if kind == "lock_voice_cancel" { lock.voiceCancel(); return }
+        if kind == "study" {
+            if body["replay"] as? Bool == true { return }
+            FocusShortcut.shared.offerIfMissing(reason: (body["op"] as? String) ?? "study")
+            return
+        }
+        guard kind == "window_self" else { return }
         if body["replay"] as? Bool == true { return }
         let op = (body["op"] as? String) ?? ""
         let scale: CGFloat?

@@ -1,13 +1,8 @@
 import AppKit
+import Carbon.HIToolbox
 import WebKit
 import AVFoundation
 import UniformTypeIdentifiers
-
-/// Borderless panel that can take key (Enter = answer, Esc = decline) without activating the app.
-final class CallPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-}
 
 /// AMA-23 "phone call" proactive speech.
 ///
@@ -15,24 +10,28 @@ final class CallPanel: NSPanel {
 /// The page script (OLV frontend amadeus-ui/phone/amadeus-call-app.js, app-only) holds back the outgoing
 /// `ai-speak-signal` and posts {cmd:"proactiveSuppressed"}; this controller decides whether she calls:
 ///   calls enabled + enabled for the reason, not already ringing, cooldown passed, core Focus not study/sleep.
-/// Ringing = a B-style phone panel (Resources/ui/call.html) top-right + a looping ringtone for 37 s, then a missed card.
-/// ANSWER shows the companion (leaves mini) and releases the held line; DECLINE drops it.
+/// Ringing (Kimi, t308u) = the EXISTING small phone of mini mode (OLV frontend amadeus-ui/phone) on the desktop, lid closed,
+/// "INCOMING / KURISU" on its outer screen, transparent around it like mini mode, + a looping ringtone for 37 s, then the
+/// phone's MISSED chip. No separate call panel. The companion page is asked via window.__amdCallUi(...).
+/// Opening the lid of that phone = ANSWER (page posts {cmd:"callAnswer"}); Esc = DECLINE ({cmd:"callDecline"}).
+/// ANSWER releases the held line; DECLINE drops it. CALLFIX2: answered while the visible window is in mini -> stays mini,
+/// the call is shown connected on the small phone (page: __amdCallUi("connected")) until HANG UP / first END / Esc /
+/// leaving mini. Answered after ringing on a borrowed (hidden) window -> shows the companion and leaves mini as before.
+/// TEST CALL rings only when away in mini or hidden.
 /// Locked / asleep: the call is deferred and rings after unlock, unless older than 10 min or she is visible by then.
 @MainActor
-final class CallController: NSObject, WKScriptMessageHandler, WKNavigationDelegate, AVAudioPlayerDelegate {
+final class CallController: NSObject, AVAudioPlayerDelegate {
     enum Phase: String { case idle, ringing, missed, connected }
 
     static let ringSeconds: TimeInterval = 37
     static let missedDismissSeconds: TimeInterval = 20
     static let deferMaxAge: TimeInterval = 600
-    static let panelSize = NSSize(width: 360, height: 640)
     static let audioExts: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "mp4"]
     static let studyURL = URL(string: "http://127.0.0.1:12394/study/status")!
 
     let settings = Settings.shared
     weak var companion: CompanionController?
-    /// Level the panel must sit above (the companion's).
-    var baseLevel: () -> NSWindow.Level = { .floating }
+    weak var lock: LockController?   // LOCK1: lock_end calls report answered / missed to the core
     var onChange: (() -> Void)?
 
     private(set) var phase: Phase = .idle
@@ -45,16 +44,24 @@ final class CallController: NSObject, WKScriptMessageHandler, WKNavigationDelega
     private var reason = "hidden"
     private var silenced = false
     private var missedAt: Date?
+    /// LOCK1 / LOCK3: the current (or deferred) call is a lock call ("lock_end" = end of a study lock,
+    /// "sleep_soon" = the sleep lock starts in 30 min), not an idle line.
+    private var lockCall: String?
+    private var deferredLockCall: String?
 
-    private var panel: CallPanel?
-    private var webView: LocalPageWebView?
-    private var pageLoaded = false
+    /// The companion window was hidden when the call started: it is shown only as the small phone, and hidden again
+    /// unless the call is answered.
+    private var borrowedWindow = false
+    private var uiOnScreen = false
+    /// CALLFIX2: answered while in mini -> the call stays on the small phone until hang-up (or she leaves mini).
+    private var connectedInMini = false
     private var player: AVAudioPlayer?
     private var preview: AVAudioPlayer?
     private var ringTimer: Timer?
     private var dismissTimer: Timer?
     private var unlockWork: DispatchWorkItem?
     private var durations: [String: String] = [:]
+    private var escMonitor: Any?
 
     // MARK: lifecycle
 
@@ -90,6 +97,8 @@ final class CallController: NSObject, WKScriptMessageHandler, WKNavigationDelega
     /// Tell the page whether to hold back idle lines (it also checks mini itself).
     func presenceChanged() {
         companion?.setCallPresence(away: awayReason() != nil)
+        // CALLFIX2: a call connected in mini ends when she leaves mini (restore bar) or hides / locks
+        if phase == .connected, connectedInMini, awayReason() != "mini" { hangUp("left mini") }
     }
 
     private func setLocked(_ on: Bool) {
@@ -112,6 +121,7 @@ final class CallController: NSObject, WKScriptMessageHandler, WKNavigationDelega
         if phase == .ringing {
             Log.info("calls: locked while ringing -> deferred until unlock")
             deferredAt = deferredAt ?? startedAt
+            if let r = lockCall { deferredLockCall = r }
             lastRingAt = lastRingBefore
             endCall(drop: false)
         }
@@ -134,6 +144,11 @@ final class CallController: NSObject, WKScriptMessageHandler, WKNavigationDelega
         deferredAt = nil
         let age = Date().timeIntervalSince(at)
         defer { onChange?() }
+        if let r = deferredLockCall {   // LOCK1: a lock call rings after unlock (within 30 min), even if she is visible
+            deferredLockCall = nil
+            if age > 30 * 60 { Log.info("calls: deferred \(r) call dropped (\(Int(age)) s old)"); return }
+            ringLock(r); return
+        }
         if age > Self.deferMaxAge { Log.info("calls: deferred call dropped (\(Int(age)) s old > \(Int(Self.deferMaxAge)) s)"); companion?.callDrop(); return }
         guard awayReason() != nil else {
             Log.info("calls: deferred call dropped, she is visible now (her normal idle talk resumes)")
@@ -161,13 +176,48 @@ final class CallController: NSObject, WKScriptMessageHandler, WKNavigationDelega
         attemptRing(reason: r)
     }
 
+    /// LOCK1: a study lock just ended -> Kurisu calls. Rings even when the big window is visible; ignores the
+    /// calls toggle, cooldown and Focus. Screen locked / asleep: rings after unlock. An idle call on screen is replaced.
+    func ringLockEnd() { ringLock("lock_end") }
+
+    /// LOCK3: the sleep lock starts in 30 min -> Kurisu calls (same rules as the lock_end call).
+    func ringSleepSoon() { ringLock("sleep_soon") }
+
+    /// NIGHT: late-night call 1 / 2 (NightCalls checks first that she is active and no call is on).
+    func ringNight(_ n: Int) { ringLock("night_\(n)") }
+
+    private func ringLock(_ r: String) {
+        if phase != .idle {
+            if lockCall == "lock_end" && r == "sleep_soon" {
+                Log.info("calls: sleep_soon call skipped (the lock_end call is on)"); return
+            }
+            Log.info("calls: \(phase.rawValue) call replaced by the \(r) call"); endCall(drop: true)
+        }
+        if screenLocked || screensAsleep {
+            deferredAt = Date(); deferredLockCall = r
+            Log.info("calls: \(r) call deferred until unlock")
+            onChange?(); return
+        }
+        lockCall = r
+        ring(reason: r)
+    }
+
     /// Settings ▸ TEST CALL: rings in 3 s, ignores cooldown and Focus.
+    /// CALLFIX2: like a real call it rings only while she is away in mini or hidden. Large window visible, or screen
+    /// locked / asleep: no ring, just a log line.
     func testCall() {
         Log.info("calls: test call in 3 s")
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.phase == .idle else { return }
-                self.ring(reason: self.awayReason() ?? "test")
+                guard let self else { return }
+                guard self.phase == .idle else { Log.info("calls: test call skipped (already \(self.phase.rawValue))"); return }
+                let r = self.awayReason()
+                guard let r, r == "mini" || r == "hidden" else {
+                    let why = r.map { "screen " + $0 } ?? "large window visible"
+                    Log.info("calls: test call skipped (\(why); rings only in mini or hidden)")
+                    return
+                }
+                self.ring(reason: r)
             }
         }
     }
@@ -201,51 +251,95 @@ final class CallController: NSObject, WKScriptMessageHandler, WKNavigationDelega
         }.resume()
     }
 
-    // MARK: ringing
+    // MARK: ringing (on the existing small phone of mini mode)
+
+    /// Show a call state on the small phone. borrow = put the page into the mini layout even though it was in the large one.
+    private func pageUI(_ action: String, borrow: Bool = false) {
+        companion?.callUI(action, borrow: borrow)
+    }
 
     private func ring(reason r: String) {
         lastRingBefore = lastRingAt
         phase = .ringing; reason = r; silenced = false; startedAt = Date(); lastRingAt = startedAt; missedAt = nil
         dismissTimer?.invalidate(); ringTimer?.invalidate()
-        showPanel()
+        if let c = companion {
+            borrowedWindow = !c.isVisible
+            // hidden window: first switch the page to the phone-only mini look, then bring the (transparent) window up,
+            // so Kurisu never flashes on screen.
+            pageUI("ring", borrow: borrowedWindow)
+            uiOnScreen = true
+            if borrowedWindow {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, self.borrowedWindow, self.phase == .ringing || self.phase == .missed else { return }
+                        self.companion?.showPhoneOnly()
+                    }
+                }
+            }
+        }
         startRingtone()
         ringTimer = Timer.scheduledTimer(withTimeInterval: Self.ringSeconds, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.missed() }
         }
-        Log.info("calls: RINGING (\(r)), ringtone \(ringtoneURL()?.lastPathComponent ?? "none")")
-        push(); onChange?()
+        Log.info("calls: RINGING (\(r)) on the small phone\(borrowedWindow ? " (window was hidden)" : ""), ringtone \(ringtoneURL()?.lastPathComponent ?? "none")")
+        installEscMonitor()
+        onChange?()
     }
 
     private func missed() {
         guard phase == .ringing else { return }
         stopRingtone()
         phase = .missed; missedAt = Date()
-        Log.info("calls: missed")
+        Log.info("calls: missed\(lockCall.map { " (\($0))" } ?? "")")
+        if let r = lockCall { lock?.callEvent("missed", reason: r) }
+        pageUI("missed")
         companion?.callDrop()
         dismissTimer?.invalidate()
         dismissTimer = Timer.scheduledTimer(withTimeInterval: Self.missedDismissSeconds, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.dismiss() }
         }
-        push(); onChange?()
+        onChange?()
     }
 
     func answer() {
         guard phase == .ringing || phase == .missed else { return }
-        Log.info("calls: ANSWER (\(phase.rawValue))")
+        removeEscMonitor()
         stopRingtone(); ringTimer?.invalidate(); dismissTimer?.invalidate()
         let fromMissed = phase == .missed
-        phase = .connected; push()
+        let lockReason = lockCall
+        // LOCK1: tell the core first, so her first line on this call knows why she calls (lock over / sleep soon)
+        let speak: (CompanionController) -> Void = { [weak self] c in
+            if let r = lockReason { self?.lock?.callEvent("answered", reason: r) { c.callSpeak(fresh: true) } }
+            else { c.callSpeak(fresh: fromMissed) }
+        }
+        // CALLFIX2: the call rang on the small phone of a visible mini window (not a borrowed / hidden window):
+        // stay in mini, lid open, talk on the small phone.
+        let stayMini = !borrowedWindow && (companion.map { $0.isVisible && $0.miniOn } ?? false)
+        Log.info("calls: ANSWER (\(phase.rawValue))\(stayMini ? " in mini" : "")")
+        phase = .connected
+        borrowedWindow = false
         guard let c = companion else { endCall(drop: false); return }
-        // She shows in full: hidden -> shown; mini -> back to the large layout (the Live2D is not visible in mini).
-        let wasMini = c.miniOn
+        if stayMini {
+            connectedInMini = true
+            pageUI("connected")
+            uiOnScreen = true
+            installEscMonitor()   // Esc = hang up
+            presenceChanged()
+            speak(c)
+            onChange?()
+            return
+        }
+        // Kurisu appears now: leave the phone-only look for the large layout (Live2D is not visible in mini).
+        pageUI("end")
+        uiOnScreen = false
         if !c.isVisible { c.show() }
-        if wasMini { c.exitMini() }
+        if c.miniOn { c.exitMini() }
         presenceChanged()
-        DispatchQueue.main.asyncAfter(deadline: .now() + (wasMini ? 1.0 : 0.5)) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.presenceChanged()
-                c.callSpeak(fresh: fromMissed)
+                speak(c)
                 self.endCall(drop: false)
             }
         }
@@ -253,13 +347,23 @@ final class CallController: NSObject, WKScriptMessageHandler, WKNavigationDelega
     }
 
     func decline() {
+        if phase == .connected { hangUp(); return }   // CALLFIX2: END / HANG UP while talking in mini
         guard phase == .ringing else { return }
         Log.info("calls: DECLINE")
+        if let r = lockCall { lock?.callEvent("declined", reason: r) }
         endCall(drop: true)
+    }
+
+    /// CALLFIX2: end a call that is connected on the small phone (mini stays, lid stays open).
+    func hangUp(_ why: String = "") {
+        guard phase == .connected, connectedInMini else { return }
+        Log.info("calls: HANG UP\(why.isEmpty ? "" : " (\(why))")")
+        endCall(drop: false)
     }
 
     func dismiss() {
         guard phase == .missed else { return }
+        if let r = lockCall { lock?.callEvent("dismissed", reason: r) }
         endCall(drop: true)
     }
 
@@ -268,89 +372,47 @@ final class CallController: NSObject, WKScriptMessageHandler, WKNavigationDelega
         silenced = true
         stopRingtone()
         Log.info("calls: silenced (still ringing visually)")
-        push()
     }
 
     private func endCall(drop: Bool) {
+        removeEscMonitor()
         stopRingtone(); ringTimer?.invalidate(); dismissTimer?.invalidate()
         phase = .idle
+        connectedInMini = false
+        lockCall = nil
         if drop { companion?.callDrop() }
-        panel?.orderOut(nil)
+        if uiOnScreen {
+            uiOnScreen = false
+            pageUI("end")
+        }
+        if borrowedWindow {
+            borrowedWindow = false
+            // back to the prior state: the companion window was hidden before the call
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                MainActor.assumeIsolated { self?.companion?.hide() }
+            }
+        }
         onChange?()
     }
 
-    // MARK: panel
+    // MARK: Esc (DECLINE / DISMISS even when the web view is not key, e.g. Settings still has focus)
 
-    private func ensurePanel() -> CallPanel {
-        if let p = panel { return p }
-        let p = CallPanel(contentRect: NSRect(origin: .zero, size: Self.panelSize), styleMask: [.borderless, .nonactivatingPanel],
-                          backing: .buffered, defer: false)
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = true
-        p.isReleasedWhenClosed = false
-        p.hidesOnDeactivate = false
-        p.isFloatingPanel = true
-        p.becomesKeyOnlyIfNeeded = true
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        let wv = makeLocalWebView(handler: self, frame: NSRect(origin: .zero, size: Self.panelSize))
-        wv.dragStripHeight = 28
-        wv.dragExcludeLeft = 0
-        wv.autoresizingMask = [.width, .height]
-        wv.navigationDelegate = self
-        p.contentView = wv
-        wv.loadFileURL(UI.page("call.html"), allowingReadAccessTo: UI.dir)
-        panel = p; webView = wv
-        return p
-    }
-
-    private func showPanel() {
-        let p = ensurePanel()
-        // top-right of the screen, inside the visible frame (below the menu bar)
-        let scr = NSScreen.main ?? NSScreen.screens.first
-        let vf = scr?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let s = Self.panelSize
-        p.setFrame(NSRect(x: vf.maxX - s.width - 16, y: max(vf.minY, vf.maxY - s.height - 10), width: s.width, height: s.height), display: false)
-        p.level = NSWindow.Level(rawValue: max(baseLevel().rawValue + 1, NSWindow.Level.floating.rawValue + 1))
-        p.orderFrontRegardless()   // do not steal focus from whatever Kimi is doing
-        p.invalidateShadow()
-    }
-
-    private func push() {
-        guard pageLoaded, let wv = webView else { return }
-        wv.evaluateJavaScript("window.amadeusUpdate && window.amadeusUpdate(\(UI.json(["call": callJSON()])))", completionHandler: nil)
-    }
-
-    private func callJSON() -> [String: Any] {
-        [
-            "phase": phase.rawValue,
-            "caller": "Kurisu",
-            "callerFull": "Makise Kurisu",
-            "startedAt": Int(startedAt.timeIntervalSince1970 * 1000),
-            "ringSeconds": Int(Self.ringSeconds),
-            "missedAt": missedAt.map(Self.hhmm) ?? "",
-            "silenced": silenced,
-            "cooldownMin": settings.callCooldownMinutes,
-            "reason": reason,
-            "dismissIn": Int(Self.missedDismissSeconds),
-        ]
-    }
-
-    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.request.url?.isFileURL == true || message.frameInfo.securityOrigin.protocol == "file" else { return }
-        guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
-        switch cmd {
-        case "ready": pageLoaded = true; push(); panel?.invalidateShadow()
-        case "answer", "callback": answer()
-        case "decline": decline()
-        case "dismiss": dismiss()
-        case "silence": silence()
-        default: break
+    private func installEscMonitor() {
+        removeEscMonitor()
+        escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard Int(e.keyCode) == kVK_Escape else { return e }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.phase == .missed { self.dismiss() }
+                else if self.phase == .ringing { self.decline() }
+                else if self.phase == .connected { self.hangUp("esc") }
+            }
+            return nil
         }
     }
 
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(action.request.url?.isFileURL == true ? .allow : .cancel)
+    private func removeEscMonitor() {
+        if let m = escMonitor { NSEvent.removeMonitor(m); escMonitor = nil }
     }
 
     // MARK: ringtones

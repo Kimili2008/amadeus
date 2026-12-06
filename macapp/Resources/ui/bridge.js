@@ -112,13 +112,13 @@
       calendar: {
         status: "granted",
         calendars: [
-          { id: "c1", title: "Oxford", color: "#ffb43c", on: true },
+          { id: "c1", title: "University", color: "#ffb43c", on: true },
           { id: "c2", title: "Personal", color: "#c2551d", on: true },
           { id: "c3", title: "Holidays in UK", color: "#9a6a2c", on: false },
         ],
         today: [
-          { time: "09:00", end: "10:00", title: "Tutorial — Quantum II", cal: "Oxford", allDay: false },
-          { time: "14:30", end: "16:00", title: "Lab session", cal: "Oxford", allDay: false },
+          { time: "09:00", end: "10:00", title: "Tutorial", cal: "University", allDay: false },
+          { time: "14:30", end: "16:00", title: "Lab session", cal: "University", allDay: false },
           { time: "19:00", end: "20:00", title: "Call home", cal: "Personal", allDay: false },
         ],
       },

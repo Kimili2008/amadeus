@@ -59,7 +59,7 @@
     $("#status").innerHTML = AM.statusRow(s, "AM-06");
     $("#title").innerHTML = (fault ? FAULT_SVG + "SERVICE FAULT" : OK_SVG + "AMADEUS") + `<span class="r">${up}/${svcs.length}</span>`;
     const H = s.hotkeys || {};
-    let h = '<li class="cap">SERVICES \u76e3\u8996</li>';
+    let h = '<li class="cap">SERVICES</li>';
     svcs.forEach((u, i) => {
       const w = AM.stateWord(u);
       const upTxt = u.state === "error" ? (u.detail || "") : (u.state === "running" || u.state === "attached") ? AM.uptime(u.uptime) : (u.detail || "");
@@ -70,7 +70,7 @@
       if (u.state === "error" && u.errText) h += `<li style="height:auto; padding:0;"><div class="errline" style="margin-top:4px;">${AM.esc(u.errText)}</div></li>`;
       else if (u.state === "attached" && u.note) h += `<li style="height:auto; padding:0;"><div class="hint">${AM.esc(u.note)}</div></li>`;
     });
-    h += '<li class="cap">CONTROL \u64cd\u4f5c</li>';
+    h += '<li class="cap">CONTROL</li>';
     const mic = s.mic || {};
     const micBox = !mic.known ? '<span class="box off">— ? —</span>' : mic.live ? '<span class="box on">LIVE</span>' : '<span class="box off">MUTED</span>';
     h += `<li class="ctl act" data-key="4" data-act="mic"><span class="n">4</span><span class="nm">MIC</span>${micBox}<span class="r"><span class="k">${AM.esc(AM.keyShort(H.mute))}</span></span></li>`;

@@ -30,8 +30,10 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
     private var miniTimer: Timer?
     var micLive: Bool?
     var onChange: (() -> Void)?
-    /// Hooks from OLV's page: {"cmd":"clickThrough"|"dim"|"mute", ...}
+    /// Hooks from OLV's page: {"cmd":"clickThrough"|"dim"|"mute"|"proactiveSuppressed"|"callAnswer"|"callDecline", ...}
     var onPageCommand: ((String, [String: Any]) -> Void)?
+    /// LOCK1: OLV's page finished loading (the lock screens are rebuilt from the app's state).
+    var onPageLoad: (() -> Void)?
 
     override init() {
         let frame = CompanionController.defaultFrame()
@@ -252,6 +254,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         applyIdleNow()
         refreshMicState()
         setCallPresence(away: callAway)
+        onPageLoad?()
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
@@ -298,7 +301,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         guard o.host == "localhost" || o.host == "127.0.0.1" else { return }
         guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
         switch cmd {
-        case "clickThrough", "dim", "mute", "proactiveSuppressed":
+        case "clickThrough", "dim", "mute", "proactiveSuppressed", "callAnswer", "callDecline", "lockKey":
             onPageCommand?(cmd, body)
         case "mini":
             setMini(body["on"] as? Bool ?? false)
@@ -361,6 +364,18 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         }
     }
 
+    /// AMA-23 (t308u): drive the incoming-call look on the existing small phone (page: window.__amdCallUi).
+    func callUI(_ action: String, borrow: Bool = false) {
+        webView.evaluateJavaScript("window.__amdCallUi ? window.__amdCallUi('\(action)', {borrow: \(borrow)}) : 'no-script'") { r, e in
+            Log.info("calls: phone ui \(action) -> \(r as? String ?? "nil")\(e.map { " err=\($0.localizedDescription)" } ?? "")")
+        }
+    }
+
+    /// Bring the companion window up without taking keyboard focus (it shows only the small phone while a call rings).
+    func showPhoneOnly() {
+        window.orderFrontRegardless()
+    }
+
     func callDrop() {
         webView.evaluateJavaScript("window.__amdCallDrop && window.__amdCallDrop()", completionHandler: nil)
     }
@@ -371,6 +386,27 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         (function(){ var b = document.getElementById('amdph-restore');
           if (b && document.body.classList.contains('amd-mini')) { b.click(); return 1; } return 0; })()
         """, completionHandler: nil)
+    }
+
+    /// LOCK1: switch the page to mini (the small phone) the way the M key does; no-op if already mini.
+    func enterMini() {
+        webView.evaluateJavaScript("""
+        (function(){ if (document.body.classList.contains('amd-mini')) return 0;
+          if (window.amadeus && window.amadeus.miniToggle) { window.amadeus.miniToggle(); return 1; } return -1; })()
+        """) { r, _ in Log.info("lock: enter mini -> \((r as? NSNumber)?.intValue ?? -2)") }
+    }
+
+    /// LOCK1: drive the study lock screens in the page (amadeus-ui/phone/amadeus-lock-app.js).
+    /// action: card | list | countdown | error | locked | close | end
+    func lockUI(_ action: String, _ data: [String: Any] = [:]) {
+        guard !showingPlaceholder else { return }
+        let json = (try? JSONSerialization.data(withJSONObject: data)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let safe = action.filter { $0.isLetter }
+        webView.evaluateJavaScript("window.__amdLockUi ? window.__amdLockUi('\(safe)', \(json)) : 'no-script'") { r, e in
+            if safe != "locked" || e != nil {
+                Log.info("lock: page ui \(safe) -> \(r as? String ?? "nil")\(e.map { " err=\($0.localizedDescription)" } ?? "")")
+            }
+        }
     }
 
     /// Is the cursor over something the page reported as interactive?

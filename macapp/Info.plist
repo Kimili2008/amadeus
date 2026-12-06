@@ -48,11 +48,11 @@
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Amadeus listens through the microphone so you can talk to Kurisu.</string>
+	<string>Amadeus listens through the microphone so you can talk to your companion.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Amadeus reads today's events so Kurisu can mention them.</string>
+	<string>Amadeus reads today's events so your companion can mention them.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Amadeus reads today's events so Kurisu can mention them.</string>
+	<string>Amadeus reads today's events so your companion can mention them.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

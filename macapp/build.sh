@@ -39,6 +39,21 @@ printf 'APPL????' > "$C/PkgInfo"
 
 echo "==> resources"
 cp -R Resources/ui "$C/Resources/ui"
+# Focus shortcut (Do Not Disturb / Sleep), offered once on first launch. Only a signed file can be imported:
+#   shortcuts sign --mode anyone --input "Resources/Amadeus Focus.unsigned.shortcut" --output "Resources/Amadeus Focus.shortcut"
+if [ -f "Resources/Amadeus Focus.shortcut" ]; then
+  cp "Resources/Amadeus Focus.shortcut" "$C/Resources/Amadeus Focus.shortcut"
+  chmod 644 "$C/Resources/Amadeus Focus.shortcut"
+else
+  echo "   note: Resources/Amadeus Focus.shortcut not signed yet (see README); Focus offer disabled"
+fi
+# Study / sleep lock lists (categories, counts, domains, app bundle IDs) for the lock card and the sleep rule.
+if [ -f "blocklist.yaml" ]; then
+  cp "blocklist.yaml" "$C/Resources/blocklist.yaml"
+  chmod 644 "$C/Resources/blocklist.yaml"
+else
+  echo "   warning: blocklist.yaml missing (the study lock card will not open)"
+fi
 
 if [ -n "${AMADEUS_PRIVATE_ASSETS:-}" ]; then
   PA="${AMADEUS_PRIVATE_ASSETS/#\~/$HOME}"

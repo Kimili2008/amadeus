@@ -108,7 +108,7 @@ final class Settings {
             defaults = UserDefaults(suiteName: Settings.suiteName) ?? .standard
         }
         defaults.register(defaults: [
-            "idleIntervalSeconds": 60,
+            "idleIntervalSeconds": 3600,   // IDLE1H (Kimi, 2026-12-06): 1 hour
             "proactiveSpeak": true,
             "alwaysOnTop": false,
             "startClickThrough": false,
@@ -125,7 +125,107 @@ final class Settings {
             "callWhen.locked": true,
             "callCooldownMinutes": 10,
             "ringtone": "gate-of-steiner.mp3",
+            // LOCK1 study lock
+            "proposeLocks": true,
+            // NIGHT
+            "lateNightCalls": true,
         ])
+        // IDLE1H: one-time move of the stored value to the new 1 hour default (registered defaults never override it)
+        if defaults.object(forKey: "idle1hMigrated") == nil {
+            defaults.set(3600, forKey: "idleIntervalSeconds")
+            defaults.set(true, forKey: "idle1hMigrated")
+            Log.info("idle interval migrated to 3600 s (IDLE1H)")
+        }
+    }
+
+    // MARK: LOCK1 study lock
+
+    /// Settings ▸ PROPOSE LOCKS. Off = Kurisu never offers a lock on her own; Kimi's own request still shows the card.
+    var proposeLocks: Bool {
+        get { defaults.bool(forKey: "proposeLocks") }
+        set { defaults.set(newValue, forKey: "proposeLocks") }
+    }
+
+    /// Hidden developer setting (not in the Settings UI): a short test lock instead of the real 2 h study lock.
+    /// `defaults write com.kimi.amadeus lock_test_seconds -int 120` (or env AMADEUS_LOCK_TEST_SECONDS=120).
+    /// Valid 60...600; anything else (or unset) = off. The card still says 2:00; the request is kind "test",
+    /// that many seconds, site example.com, app com.apple.Chess.
+    var lockTestSeconds: Int? {
+        var v = defaults.object(forKey: "lock_test_seconds") != nil ? defaults.integer(forKey: "lock_test_seconds") : 0
+        if v == 0, let e = ProcessInfo.processInfo.environment["AMADEUS_LOCK_TEST_SECONDS"], let n = Int(e) { v = n }
+        return (60...600).contains(v) ? v : nil
+    }
+
+    // MARK: LOCK3 sleep lock (the rule itself lives in the root helper: sleep-rule.json)
+
+    /// Hidden developer setting: a 2-10 min test window instead of 00:00-06:00, "HH:MM-HH:MM".
+    /// `defaults write com.kimi.amadeus sleep_test_window "14:04-14:07"` (or env AMADEUS_SLEEP_TEST_WINDOW).
+    /// While set, SLEEP LOCK ON sends that window with example.com + com.apple.Chess.
+    var sleepTestWindow: (String, String)? {
+        var v = defaults.string(forKey: "sleep_test_window") ?? ""
+        if v.isEmpty, let e = ProcessInfo.processInfo.environment["AMADEUS_SLEEP_TEST_WINDOW"] { v = e }
+        let parts = v.trimmingCharacters(in: .whitespaces).split(separator: "-").map { String($0) }
+        guard parts.count == 2, parts.allSatisfy({ Self.isHHMM($0) }) else { return nil }
+        return (parts[0], parts[1])
+    }
+    static func isHHMM(_ s: String) -> Bool {
+        let c = Array(s)
+        guard c.count == 5, c[2] == ":", let h = Int(String(c[0...1])), let m = Int(String(c[3...4])) else { return false }
+        return c[0].isNumber && c[1].isNumber && c[3].isNumber && c[4].isNumber && h < 24 && m < 60
+    }
+    /// Hidden: seconds before the sleep lock that the reminder call rings. 60...3600. nil (default) = NIGHT jitter:
+    /// a random 24-36 min picked once per night (NightPlan.sleepLead).
+    var sleepReminderLeadSeconds: Int? {
+        let v = defaults.integer(forKey: "sleep_reminder_lead_seconds")
+        return (60...3600).contains(v) ? v : nil
+    }
+
+    // MARK: NIGHT late-night calls
+
+    /// Settings ▸ LATE-NIGHT CALLS (default on).
+    var lateNightCalls: Bool {
+        get { defaults.bool(forKey: "lateNightCalls") }
+        set { defaults.set(newValue, forKey: "lateNightCalls") }
+    }
+    /// Hidden test setting: "HH:MM" replaces 00:00 as the anchor of the night calls.
+    var nightTestAnchor: Int? {
+        guard let v = defaults.string(forKey: "night_test_anchor"), Self.isHHMM(v) else { return nil }
+        return Int(v.prefix(2))! * 60 + Int(v.suffix(2))!
+    }
+    /// Hidden test setting: 1-20, divides every gap and jitter of the night calls (default 1).
+    var nightTestScale: Int {
+        let v = defaults.integer(forKey: "night_test_scale")
+        return (1...20).contains(v) ? v : 1
+    }
+    /// Night calls already handled ("<plan key>#<n>"), so a relaunch never rings or skips one twice.
+    func nightCallDone(_ key: String, _ n: Int) -> Bool {
+        (defaults.stringArray(forKey: "nightCallsDone") ?? []).contains("\(key)#\(n)")
+    }
+    func markNightCall(_ key: String, _ n: Int) {
+        var a = defaults.stringArray(forKey: "nightCallsDone") ?? []
+        a.append("\(key)#\(n)")
+        defaults.set(Array(a.suffix(20)), forKey: "nightCallsDone")
+    }
+    /// next_start (ISO) of the sleep lock whose reminder call already rang (never twice the same night).
+    var lastSleepReminder: String? {
+        get { defaults.string(forKey: "lockLastSleepReminder") }
+        set { defaults.set(newValue, forKey: "lockLastSleepReminder") }
+    }
+    /// End (ISO) of the sleep lock whose start was reported to the core (audit once per lock).
+    var lastSleepLockSeen: String? {
+        get { defaults.string(forKey: "lockLastSleepSeen") }
+        set { defaults.set(newValue, forKey: "lockLastSleepSeen") }
+    }
+
+    /// The end time (ISO) of the last study / test lock that already got its lock_end call (never ring twice).
+    var lastRungLockEnd: String? {
+        get { defaults.string(forKey: "lockLastRungEnd") }
+        set { defaults.set(newValue, forKey: "lockLastRungEnd") }
+    }
+    /// The running lock this app last saw (kind + end), so a lock that ended while the app was closed is noticed.
+    var knownLock: [String: String]? {
+        get { defaults.dictionary(forKey: "lockKnown") as? [String: String] }
+        set { defaults.set(newValue, forKey: "lockKnown") }
     }
 
     // MARK: AMA-23 calls
@@ -167,8 +267,8 @@ final class Settings {
     }
 
     var idleIntervalSeconds: Int {
-        get { min(600, max(5, defaults.integer(forKey: "idleIntervalSeconds"))) }
-        set { defaults.set(min(600, max(5, newValue)), forKey: "idleIntervalSeconds") }
+        get { min(3600, max(5, defaults.integer(forKey: "idleIntervalSeconds"))) }
+        set { defaults.set(min(3600, max(5, newValue)), forKey: "idleIntervalSeconds") }
     }
     var proactiveSpeak: Bool {
         get { defaults.bool(forKey: "proactiveSpeak") }
