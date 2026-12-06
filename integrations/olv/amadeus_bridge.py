@@ -275,6 +275,46 @@ def install_speech_intent_hook() -> bool:
     return True
 
 
+def install_call_greeting() -> bool:
+    """CALLFIX4: an answered call's first turn (ai-speak-signal tagged `amadeus_call` by the app) gets OLV's
+    filler right after conversation-chain-start, and its latency and generated text are reported to the core
+    when the turn task ends (call_turn.py). Other turns are untouched. Idempotent."""
+    from loguru import logger
+    from src.open_llm_vtuber import websocket_handler
+    from src.open_llm_vtuber.utils import filler
+
+    import call_turn
+
+    call_turn.log = logger
+    original = websocket_handler.handle_conversation_trigger
+    if getattr(original, "_amadeus_call", False):
+        return False
+
+    async def trigger_with_call(*args: Any, **kwargs: Any) -> None:
+        turn = None
+        try:
+            if kwargs.get("msg_type") == "ai-speak-signal":
+                turn = call_turn.start(kwargs.get("data"))
+        except Exception as exc:  # noqa: BLE001 - never block the conversation
+            logger.warning(f"Amadeus call turn setup failed: {type(exc).__name__}")
+        if turn is None:
+            return await original(*args, **kwargs)
+        logger.info(f"Amadeus call answered ({turn.reason}): greeting first, then the reply")
+        if kwargs.get("websocket") is not None:
+            kwargs["websocket"] = call_turn.SendProxy(kwargs["websocket"], turn, filler.pick)
+        await original(*args, **kwargs)
+        tasks = kwargs.get("current_conversation_tasks") or {}
+        task = tasks.get(kwargs.get("client_uid"))
+        if task is None:
+            call_turn.finish(turn, interrupted=True)
+        else:
+            task.add_done_callback(lambda t: call_turn.finish(turn, interrupted=t.cancelled()))
+
+    trigger_with_call._amadeus_call = True  # type: ignore[attr-defined]
+    websocket_handler.handle_conversation_trigger = trigger_with_call
+    return True
+
+
 def install_core_status() -> None:
     """COREHEALTH: a hub POST that cannot connect marks the core offline and speaks the fixed
     "the core isn't running" line once (core_status.py). Wired here only, in the OLV process,
@@ -317,5 +357,6 @@ def init_client_ws_route_with_bridge(default_context_cache: Any) -> Any:
     install_llm_actions(default_context_cache)
     install_speech_intent_hook()
     install_core_status()
+    install_call_greeting()
     logger.info("Amadeus bridge enabled: POST /amadeus/speak, GET /amadeus/status")
     return router

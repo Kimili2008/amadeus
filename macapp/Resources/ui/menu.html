@@ -82,7 +82,7 @@
       `<span class="seg lvl">${on ? lv : (lv + "").replace(/\d/g, "-")}</span><span class="r"><span class="k">${AM.esc(AM.keyShort(H.dim))}</span></span></li>`;
     h += `<li class="ctl act" data-key="6" data-act="clickThrough"><span class="n">6</span><span class="nm">THRU</span><span class="box ${s.clickThrough ? "on" : "off"}">${s.clickThrough ? "ON" : "OFF"}</span><span class="r"><span class="k">${AM.esc(AM.keyShort(H.clickThrough))}</span></span></li>`;
     h += `<li class="ctl act" data-key="7" data-act="onTop"><span class="n">7</span><span class="nm">ON TOP</span><span class="box ${s.onTop ? "on" : "off"}">${s.onTop ? "ON" : "OFF"}</span></li>`;
-    h += `<li class="ctl act" data-key="8" data-act="showHide"><span class="n">8</span><span class="nm">${s.visible ? "HIDE" : "SHOW"}</span><span class="r"><span class="k">${AM.esc(AM.keyShort(H.showHide))}</span></span></li>`;
+    h += `<li class="ctl act" data-key="8" data-act="showHide"><span class="n">8</span><span class="nm">${s.visible ? (s.mini ? "RESTORE WINDOW" : "HIDE") : "SHOW"}</span><span class="r"><span class="k">${AM.esc(AM.keyShort(H.showHide))}</span></span></li>`;
     h += `<li class="ctl act" data-key="9" data-act="talk"><span class="n">9</span><span class="nm">TALK</span><span class="d" style="font-size:12px">toggle</span><span class="r"><span class="k">${AM.esc(AM.keyShort(H.talk))}</span></span></li>`;
     h += '<li class="cap"></li>';
     if (s.devMode) {

@@ -38,7 +38,9 @@ ROUTES = ("phone/answer", "phone/seen", "overlay/clear", "debug/ring", "debug/li
           "lock/presence", "lock/voice", "lock/started", "lock/failed", "lock/declined", "lock/ended", "lock/call",
           "lock/context",
           # LOCK3 sleep lock
-          "lock/sleep_rule", "lock/sleep")
+          "lock/sleep_rule", "lock/sleep",
+          # LOCKCALL: the bridge reports a hand-over call's opening (audit only)
+          "lock/opening")
 MAX_BODY = 64 * 1024
 NO_CLIENT = "no_client"
 

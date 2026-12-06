@@ -25,6 +25,8 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
     // Mini mode (phone floating alone over the desktop): the page is transparent; clicks pass through except over
     // the rects the page reports (CSS px, top-left origin, viewport coords).
     private(set) var miniOn = false
+    /// CALLFIX4: mini (transparent page) only after the page loaded and the login overlay is gone.
+    private var miniGate = MiniGate()
     private var miniRects: [CGRect] = []
     private var miniMonitors: [Any] = []
     private var miniTimer: Timer?
@@ -220,7 +222,16 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         Log.info("OLV is up, loading \(CompanionController.olvURL.absoluteString)")
         showingPlaceholder = false
         attempt = 0
-        webView.load(URLRequest(url: CompanionController.olvURL))
+        // MINIFIX: OLV serves its files without Cache-Control, so WebKit kept reusing old copies of the page scripts
+        // (OLV's log showed no request for amadeus.js / amadeus-call-app.js on reload). Drop the HTTP caches (not
+        // localStorage) and load the page from the server, so a changed script always runs.
+        let types: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
+        WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.webView.load(URLRequest(url: CompanionController.olvURL, cachePolicy: .reloadIgnoringLocalCacheData))
+            }
+        }
     }
 
     func reload() {
@@ -236,7 +247,10 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 
     // any (re)load starts the page fresh: drop mini state until the page reports it again
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { setMini(false) }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        miniGate.pageStarted()
+        setMini(false)
+    }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         Log.warn("companion navigation failed: \(error.localizedDescription)")
@@ -244,6 +258,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         Log.warn("companion web content process terminated; reconnecting")
+        miniGate.pageStarted()
         setMini(false)
         showingPlaceholder = false
         connect()
@@ -254,7 +269,64 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         applyIdleNow()
         refreshMicState()
         setCallPresence(away: callAway)
-        onPageLoad?()
+        // CALLFIX4: is OLV's login overlay up? (amadeus-ui adds body.amd-locked while it shows)
+        webView.evaluateJavaScript("!!(document.body && document.body.classList.contains('amd-locked'))") { [weak self] r, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let shown = (r as? Bool) ?? false
+                Log.info("companion page loaded (login page \(shown ? "shown" : "not shown"))")
+                self.perform(self.miniGate.pageFinished(loginShown: shown), why: "page loaded")
+                self.onPageLoad?()
+            }
+        }
+    }
+
+    /// MINIFIX: what the page shows now: (mini layout, login overlay up).
+    private func readPage(_ done: @escaping @MainActor (_ mini: Bool, _ locked: Bool) -> Void) {
+        webView.evaluateJavaScript("""
+        (function(){ var b = document.body; return b ? [b.classList.contains('amd-mini'), b.classList.contains('amd-locked')] : [false, false]; })()
+        """) { r, _ in
+            let a = r as? [Bool] ?? [false, false]
+            MainActor.assumeIsolated { done(a.first ?? false, a.count > 1 ? a[1] : false) }
+        }
+    }
+
+    /// MINIFIX invariant: `miniOn` follows what the page actually shows. If the page did not leave mini when asked
+    /// (or was mini already), the app's state follows the page; never "big window" while the page is mini.
+    private func confirmPageMini(after delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.showingPlaceholder else { return }
+                self.readPage { [weak self] mini, _ in
+                    guard let self, let v = MiniGate.follow(appMini: self.miniOn, pageMini: mini) else { return }
+                    if v { Log.warn("mini: page stayed mini, state follows the page") }
+                    self.setMini(v)
+                }
+            }
+        }
+    }
+
+    /// MINIFIX: status menu / show-hide hotkey while in mini: back to the big window (the restore bar is gone).
+    func restoreBigWindow() {
+        Log.info("mini: restore the big window")
+        if !isVisible { show() }
+        exitMini()
+        confirmPageMini(after: 1.5)
+    }
+
+    /// CALLFIX4: carry out what the mini gate decided.
+    private func perform(_ a: MiniGate.Action, why: String) {
+        switch a {
+        case .none, .acceptMini: break
+        case .enterMini:
+            Log.info("mini: entering mini now (\(why))")
+            pageEnterMini()
+            confirmPageMini(after: 1.5)   // MINIFIX: already-mini pages send no new message: follow the page
+        case .leaveMini:
+            Log.info("mini: the page went mini before login; back to the opaque window until login (\(why))")
+            pageExitMini()   // keeps the request pending (exitMini() would cancel it)
+            confirmPageMini(after: 1.5)
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
@@ -304,7 +376,30 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         case "clickThrough", "dim", "mute", "proactiveSuppressed", "callAnswer", "callDecline", "lockKey":
             onPageCommand?(cmd, body)
         case "mini":
-            setMini(body["on"] as? Bool ?? false)
+            let on = body["on"] as? Bool ?? false
+            if on && !miniGate.ready {   // CALLFIX4: never a transparent login page ...
+                // MINIFIX: ... but do not trust the cached login flag alone: look at the page first.
+                readPage { [weak self] mini, locked in
+                    guard let self else { return }
+                    let a = self.miniGate.pageEnteredMini(overlayUp: locked)
+                    if a == .acceptMini {
+                        Log.info("mini: login overlay already gone (no login message); login treated as done")
+                        self.setMini(mini)
+                        return
+                    }
+                    self.perform(a, why: "page mini before login")
+                }
+                return
+            }
+            setMini(on)
+        case "login":   // CALLFIX4: amadeus-ui login overlay shown / dismissed
+            let shown = body["shown"] as? Bool ?? false
+            Log.info("companion login page \(shown ? "shown" : "dismissed")")
+            perform(miniGate.login(shown: shown), why: shown ? "login shown" : "login done")
+            if shown && miniOn {   // logged out while mini: opaque window now, mini again after the next login
+                pageExitMini()
+                _ = miniGate.requestMini()
+            }
         case "miniRects":
             let arr = body["rects"] as? [[String: Any]] ?? []
             miniRects = arr.compactMap { d in
@@ -358,8 +453,11 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 
     /// Release the held idle line (or a fresh ai-speak-signal) so OLV generates and speaks it.
-    func callSpeak(fresh: Bool = false) {
-        webView.evaluateJavaScript("window.__amdCallSpeak ? window.__amdCallSpeak(\(fresh)) : 'no-script'") { r, e in
+    /// CALLFIX4: `call` (reason) and `answeredAt` (epoch ms) tag the released signal for the bridge's greeting.
+    func callSpeak(fresh: Bool = false, call: String? = nil, answeredAt: Int? = nil) {
+        let safe = (call ?? "").filter { $0.isLetter || $0.isNumber || $0 == "_" }
+        let info = call == nil ? "null" : "{call: '\(safe)', answered_at: \(answeredAt ?? 0)}"
+        webView.evaluateJavaScript("window.__amdCallSpeak ? window.__amdCallSpeak(\(fresh), \(info)) : 'no-script'") { r, e in
             Log.info("calls: speak -> \(r as? String ?? "nil")\(e.map { " err=\($0.localizedDescription)" } ?? "")")
         }
     }
@@ -380,16 +478,32 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         webView.evaluateJavaScript("window.__amdCallDrop && window.__amdCallDrop()", completionHandler: nil)
     }
 
-    /// Leave mini mode the way the page's own restore button does.
+    /// Leave mini mode (MINIFIX: through the page's amadeus.restoreBig(); the restore bar is gone).
     func exitMini() {
+        miniGate.cancel()
+        pageExitMini()
+    }
+
+    private func pageExitMini() {
         webView.evaluateJavaScript("""
-        (function(){ var b = document.getElementById('amdph-restore');
-          if (b && document.body.classList.contains('amd-mini')) { b.click(); return 1; } return 0; })()
-        """, completionHandler: nil)
+        (function(){ if (!document.body || !document.body.classList.contains('amd-mini')) return 0;
+          if (window.amadeus && window.amadeus.restoreBig) { window.amadeus.restoreBig(); return 1; }
+          if (window.AmadeusPhone && window.AmadeusPhone.mode) { window.AmadeusPhone.mode('large'); return 2; }
+          return -1; })()
+        """) { r, _ in
+            if let n = (r as? NSNumber)?.intValue, n != 0 { Log.info("mini: leave mini -> \(n)") }
+        }
     }
 
     /// LOCK1: switch the page to mini (the small phone) the way the M key does; no-op if already mini.
+    /// CALLFIX4: waits until the page has loaded and the login page is gone (MiniGate).
     func enterMini() {
+        let a = miniGate.requestMini()
+        if a == .none { Log.info("mini: requested; waiting for the page to load and the login to finish"); return }
+        perform(a, why: "requested")
+    }
+
+    private func pageEnterMini() {
         webView.evaluateJavaScript("""
         (function(){ if (document.body.classList.contains('amd-mini')) return 0;
           if (window.amadeus && window.amadeus.miniToggle) { window.amadeus.miniToggle(); return 1; } return -1; })()
