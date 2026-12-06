@@ -108,6 +108,23 @@ SLEEP_SOON_NOTE = (
     "distracting sites and apps until {end}; nobody can end it early. Your first line says there are {minutes} "
     "minutes until the sleep lock. Keep it short. Do not mention idle time."
 )
+# NIGHT: late-night calls (reasons night_1, night_2). Her lines follow the persona (Japanese with ||EN||).
+NIGHT_NOTE_1 = (
+    "## This turn is a phone call\n"
+    "It is past midnight and the user is still at the computer, so you are calling. Gently suggest wrapping up "
+    "and going to sleep. One or two short lines, no lecture. Speak as always: Japanese with an ||EN|| English "
+    "subtitle. Never use the user's name. Do not mention timers, schedules or \"the system\"."
+)
+NIGHT_NOTE_2 = (
+    "## This turn is a phone call\n"
+    "This is your second call tonight: it is late and the user is still at the computer. Be firmer, a little "
+    "annoyed in your tsundere way, but clearly caring. Tell the user to save their work and go to bed now. "
+    "One or two short lines. Speak as always: Japanese with an ||EN|| English subtitle. Never use the user's name. "
+    "Do not mention timers, schedules or \"the system\"."
+)
+NIGHT_REASONS = ("night_1", "night_2")
+NIGHT_EVENTS = ("rang", "answered", "missed", "declined", "dismissed", "skipped_inactive")
+
 CTX_SLEEP = (
     "## Sleep lock\n"
     "It is night. The nightly sleep lock is running until {hhmm} (about {minutes} min left): distracting sites "
@@ -294,6 +311,8 @@ class LockFlow:
 
     def call(self, body: dict[str, Any]) -> dict[str, Any]:
         event = str(body.get("event") or "")[:20]
+        if body.get("reason") in NIGHT_REASONS:
+            return self._night_call(str(body.get("reason")), event, body)
         reason = "sleep_soon" if body.get("reason") == "sleep_soon" else "lock_end"
         if event == "answered":
             note = self._note_for(reason, body)
@@ -307,6 +326,23 @@ class LockFlow:
         if body.get("handover_end"):
             params["handover_end"] = str(body.get("handover_end"))[:40]
         self._audit("lock_call", params, event or "unknown", source="app")
+        return {"ok": True}
+
+    def _night_call(self, reason: str, event: str, body: dict[str, Any]) -> dict[str, Any]:
+        """NIGHT: late-night call events from the app. Audit night_call; an answered call sets the note."""
+        if event not in NIGHT_EVENTS:
+            return {"ok": False, "error": "unknown event"}
+        if event == "answered":
+            with self._lock:
+                self._call_note_until = self.clock.now() + timedelta(seconds=CALL_NOTE_TTL_S)
+                self._call_note = NIGHT_NOTE_1 if reason == "night_1" else NIGHT_NOTE_2
+        elif event in ("declined", "missed", "dismissed"):
+            with self._lock:
+                self._call_note_until = None
+        params: dict[str, Any] = {"reason": reason, "event": event}
+        if isinstance(body.get("why"), str):
+            params["why"] = body["why"][:80]
+        self._audit("night_call", params, event, source="app")
         return {"ok": True}
 
     def _hhmm(self, value: Any, default: str = "06:00") -> str:
