@@ -149,19 +149,52 @@ final class OwnedProcess {
 @MainActor
 final class Supervisor {
     static let home = NSHomeDirectory()
-    static let launcherDir = home + "/Developer/kurisu-tts"
-    static let launcherScript = launcherDir + "/start-all.sh"
+    // BETA-PACK: every path comes from AppPaths (AMADEUS_HOME / defaults amadeusHome; else ~/Developer)
+    static let paths = AppPaths.current
+    static let launcherDir = paths.launcherScript.map { ($0 as NSString).deletingLastPathComponent } ?? (paths.root ?? home)
+    static let launcherScript = paths.launcherScript ?? "(built-in beta launcher)"
     static let pollInterval: TimeInterval = 3
     static let startGrace: TimeInterval = 180       // OLV may load models / warm up TTS for a while
     static let restartWindow: TimeInterval = 600     // 10 min
     static let maxRestarts = 3
     // COREHEALTH
-    static let coreDir = home + "/Developer/amadeus"
+    static let coreDir = paths.coreDir
     nonisolated static let healthURL = URL(string: "http://127.0.0.1:12394/health")!
     nonisolated static let healthTimeout: TimeInterval = 2
     static let hungAfterMisses = 3
     static let coreStartGrace: TimeInterval = 90
     static let askAgainAfter: TimeInterval = 600
+    /// BETA-PACK: the beta launcher (in place of start-all.sh): keys from keys.env, core + OLV from the beta root,
+    /// logs in root/logs. Same rules as start-all.sh: nothing is started twice; the group stops on quit.
+    static let betaLauncherScript = """
+    set -u
+    ROOT="$AMADEUS_HOME"
+    if [ -f "$ROOT/keys.env" ]; then set -a; . "$ROOT/keys.env"; set +a; fi
+    [ -n "${OPENROUTER_API_KEY:-}" ] || echo "WARNING: OPENROUTER_API_KEY is not set; the LLM will fail (401)"
+    [ -n "${FISH_API_KEY:-}" ] || echo "WARNING: FISH_API_KEY is not set; there will be no voice"
+    mkdir -p "$ROOT/logs"
+    export AMADEUS_FILLER_DIR="$ROOT/fillers"
+    CORE_PID="" OLV_PID=""
+    cleanup() {
+      trap - INT TERM EXIT
+      [ -n "$CORE_PID" ] && kill "$CORE_PID" 2>/dev/null
+      [ -n "$OLV_PID" ] && kill "$OLV_PID" 2>/dev/null
+      wait 2>/dev/null
+    }
+    trap cleanup INT TERM EXIT
+    if lsof -nP -iTCP:12393 -sTCP:LISTEN >/dev/null 2>&1; then echo "OLV already listening on :12393"; exit 0; fi
+    if ! lsof -nP -iTCP:12394 -sTCP:LISTEN >/dev/null 2>&1; then
+      echo "starting Amadeus core (log: $ROOT/logs/core.log)"
+      (cd "$ROOT/core" && exec uv run amadeus run >>"$ROOT/logs/core.log" 2>&1) &
+      CORE_PID=$!
+    fi
+    echo "starting OLV (log: $ROOT/logs/olv.log)"
+    cd "$ROOT/olv" || exit 1
+    uv run python "$ROOT/core/integrations/olv/run_server_amadeus.py" >>"$ROOT/logs/olv.log" 2>&1 &
+    OLV_PID=$!
+    wait "$OLV_PID"
+    """
+
     /// Starts the core alone, with the environment start-all.sh builds: OPENROUTER_API_KEY is loaded from
     /// ~/.zshrc by a zsh subshell when it is not exported already, and never printed (same code as start-all.sh).
     static let coreScript = """
@@ -174,8 +207,10 @@ final class Supervisor {
       fi
       [ -n "${!name:-}" ]
     }
+    # BETA-PACK: a beta install keeps the tester's keys in keys.env (mode 600); loaded, never printed
+    if [ -n "${AMADEUS_KEYS_FILE:-}" ] && [ -f "$AMADEUS_KEYS_FILE" ]; then set -a; . "$AMADEUS_KEYS_FILE"; set +a; fi
     load_key OPENROUTER_API_KEY || echo "WARNING: OPENROUTER_API_KEY is not set; the LLM will fail (401)"
-    cd "$HOME/Developer/amadeus" || exit 1
+    cd "${AMADEUS_CORE_DIR:-$HOME/Developer/amadeus}" || exit 1
     echo "---- Amadeus app: starting core (uv run amadeus run) ----"
     exec uv run amadeus run
     """
@@ -370,7 +405,9 @@ final class Supervisor {
 
         // ---- hands: Hammerspoon ----
         if !hands.listening {
-            if !Settings.shared.supervise("hands") {
+            if !Supervisor.hammerspoonInstalled {   // BETA-PACK: optional; a Mac without it is not an error
+                hands.state = .stopped; hands.detail = "not installed"
+            } else if !Settings.shared.supervise("hands") {
                 hands.state = .stopped; hands.detail = "unsupervised"
             } else if handsGaveUp {
                 hands.state = .error
@@ -593,7 +630,7 @@ final class Supervisor {
         }
         Log.coreSupervised.line("---- Amadeus: starting the core ----")
         guard let p = Supervisor.spawn(executable: "/bin/bash", args: ["-c", Supervisor.coreScript],
-                                       cwd: Supervisor.coreDir, log: Log.coreSupervised) else {
+                                       cwd: Supervisor.coreDir, log: Log.coreSupervised, extraEnv: Supervisor.childEnv) else {
             Log.error("core: posix_spawn of the core failed")
             return
         }
@@ -690,7 +727,8 @@ final class Supervisor {
 
     private func spawnLauncher() {
         let fm = FileManager.default
-        guard fm.isReadableFile(atPath: Supervisor.launcherScript) else {
+        let beta = Supervisor.paths.beta
+        guard beta ? fm.fileExists(atPath: Supervisor.paths.olvDir) : fm.isReadableFile(atPath: Supervisor.launcherScript) else {
             Log.error("launcher missing: \(Supervisor.launcherScript)")
             for u in [olv, core] where !u.listening {
                 u.state = .error; u.detail = "no start-all.sh"; u.errText = "\(Supervisor.launcherScript) not found."
@@ -701,7 +739,9 @@ final class Supervisor {
         for u in [olv, core] { u.seenSinceSpawn = false }
         OwnedProcess.tail.removeAll()
         Log.startAll.line("---- Amadeus: starting \(Supervisor.launcherScript) ----")
-        guard let p = Supervisor.spawn(executable: "/bin/bash", args: [Supervisor.launcherScript], cwd: Supervisor.launcherDir) else {
+        let args = beta ? ["-c", Supervisor.betaLauncherScript] : [Supervisor.launcherScript]
+        guard let p = Supervisor.spawn(executable: "/bin/bash", args: args, cwd: Supervisor.launcherDir,
+                                       extraEnv: Supervisor.childEnv) else {
             Log.error("posix_spawn of start-all.sh failed")
             return
         }
@@ -721,7 +761,8 @@ final class Supervisor {
     }
 
     /// posix_spawn with a new process group, stdin=/dev/null, stdout+stderr -> pipe -> start-all.log.
-    static func spawn(executable: String, args: [String], cwd: String, log: RotatingLog = Log.startAll) -> OwnedProcess? {
+    static func spawn(executable: String, args: [String], cwd: String, log: RotatingLog = Log.startAll,
+                      extraEnv: [String: String] = [:]) -> OwnedProcess? {
         var fds: [Int32] = [0, 0]
         guard pipe(&fds) == 0 else { return nil }
         var fa: posix_spawn_file_actions_t?
@@ -748,6 +789,7 @@ final class Supervisor {
         var path = (env["PATH"] ?? "").split(separator: ":").map(String.init)
         for p in extra.reversed() where !path.contains(p) { path.insert(p, at: 0) }
         env["PATH"] = path.joined(separator: ":")
+        for (k, v) in extraEnv { env[k] = v }   // BETA-PACK: paths only (keys are read by the child from keys.env)
 
         let argv: [UnsafeMutablePointer<CChar>?] = ([executable] + args).map { strdup($0) } + [nil]
         let envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
@@ -837,12 +879,12 @@ final class Supervisor {
 
     func logURL(for id: String) -> URL {
         switch id {
-        case "olv": return URL(fileURLWithPath: Supervisor.launcherDir + "/logs/olv.log")
+        case "olv": return URL(fileURLWithPath: Supervisor.paths.logDir + "/olv.log")
         case "core":
             if coreProcAlive { return Log.coreSupervised.url }
             let own = Supervisor.coreDir + "/data/logs/core.log"   // COREHEALTH: the core's own log (with stacks)
             if FileManager.default.fileExists(atPath: own) { return URL(fileURLWithPath: own) }
-            return URL(fileURLWithPath: Supervisor.launcherDir + "/logs/core.log")
+            return URL(fileURLWithPath: Supervisor.paths.logDir + "/core.log")
         case "launcher": return Log.startAll.url
         default: return Log.app.url
         }
@@ -851,10 +893,24 @@ final class Supervisor {
     func launcherJSON() -> [String: Any] {
         let alive = launcher.map { !$0.exited } ?? false
         return ["pid": launcher.map { Int($0.pid) } ?? NSNull(), "running": alive,
-                "script": "~/Developer/kurisu-tts/start-all.sh", "lastExit": lastLauncherExit]
+                "script": Supervisor.paths.beta ? "built-in (AmadeusBeta)" : "~/Developer/kurisu-tts/start-all.sh",
+                "lastExit": lastLauncherExit]
     }
 
     // MARK: helpers
+
+    /// BETA-PACK: Hammerspoon is optional (testers usually do not have it).
+    static var hammerspoonInstalled: Bool {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.hammerspoon.Hammerspoon") != nil
+    }
+
+    /// BETA-PACK: environment for the launcher / core children: where things are (no key values).
+    static var childEnv: [String: String] {
+        var e = ["AMADEUS_CORE_DIR": paths.coreDir, "AMADEUS_FILLER_DIR": paths.fillerDir]
+        if let r = paths.root { e["AMADEUS_HOME"] = r }
+        if let k = paths.keysFile { e["AMADEUS_KEYS_FILE"] = k }
+        return e
+    }
 
     private func alert(_ title: String, _ text: String) {
         NSApp.activate(ignoringOtherApps: true)

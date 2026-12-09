@@ -263,6 +263,9 @@ final class Settings {
             let sub = base.appendingPathComponent("ringtones", isDirectory: true)
             return fm.fileExists(atPath: sub.path) ? sub : base
         }
+        if let r = AppPaths.current.root {   // BETA-PACK: a beta install has no private ringtones folder
+            return URL(fileURLWithPath: r + "/ringtones", isDirectory: true)
+        }
         return fm.homeDirectoryForCurrentUser.appendingPathComponent("Developer/amadeus-app/private/ringtones", isDirectory: true)
     }
 

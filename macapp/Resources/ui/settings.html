@@ -337,6 +337,7 @@
     h += `<div class="hk row" data-act="devMode"><span class="lbl">DEV MODE<small>titled window, dev rows</small></span><span class="box ${s.devMode ? "on" : "off"}" data-btn="devMode">${s.devMode ? "ON" : "OFF"}</span></div>`;
     h += `<div class="hk row" data-act="reload"><span class="lbl">RELOAD<small>reload http://localhost:12393</small></span><span class="box" data-btn="reload">RELOAD</span></div>`;
     h += `<div class="hk row" data-act="revealLogs"><span class="lbl">LOG FOLDER<small>${E(s.logDir)}</small></span><span class="box" data-btn="revealLogs">REVEAL</span></div>`;
+    h += `<div class="hk row" data-act="exportDiagnostics"><span class="lbl">DIAGNOSTICS<small>logs + versions, keys removed</small></span><span class="box" data-btn="exportDiagnostics">EXPORT</span></div>`;  // BETA-PACK
     h += `<div class="hk row" data-act="permissions"><span class="lbl">PERMISSIONS<small>first-launch screen</small></span><span class="box" data-btn="permissions">OPEN</span></div>`;
     h += `<div class="hk row last" data-act="inspectorHint"><span class="lbl">WEB INSPECTOR<small>isInspectable = true</small></span><span class="note" style="padding:0">Safari ▸ Settings ▸ Advanced ▸ “Show features for web developers”,<br>then Develop ▸ <b>this Mac</b> ▸ Amadeus ▸ localhost.</span></div>`;
     return h;

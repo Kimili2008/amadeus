@@ -1,7 +1,7 @@
 # Amadeus Lock blocklist (draft v1, 2026-12-04)
-# Categories mirror the Freedom category filters Kimi uses. Domains marked "from Freedom" were read from
+# Categories mirror the Freedom category filters the user uses. Domains marked "from Freedom" were read from
 # the Freedom dashboard tooltips on 2026-12-04. Lines marked "added" are additions for UK/China use.
-# Blocking is per domain (a domain blocks its subdomains); paths like bbc.co.uk/news cannot be blocked alone. Messaging is OFF by default: Kimi tells Kurisu what to add.
+# Blocking is per domain (a domain blocks its subdomains); paths like bbc.co.uk/news cannot be blocked alone. Messaging is OFF by default: the user tells Kurisu what to add.
 
 modes:
   study:  [social, meta, video, games, time_wasters, shopping, news, politics, sports, blogs, dating, gambling, adult]
@@ -16,7 +16,7 @@ categories:
             xiaohongshu.com, weibo.com, douban.com, tiktok.com, douyin.com]          # last five added
   meta:              # from Freedom: Facebook, Instagram, Messenger, WhatsApp. Messenger/WhatsApp left out (messaging is opt-in)
     sites: [facebook.com, instagram.com, threads.net]
-  messaging:         # from Freedom; OFF unless Kimi asks
+  messaging:         # from Freedom; OFF unless the user asks
     sites: [discord.com, instagram.com, line.me, messenger.com, skype.com, slack.com, snapchat.com, t.me,
             telegram.org, viber.com, wechat.com, whatsapp.com]
     apps:  [com.hnc.Discord, com.tinyspeck.slackmacgap, ru.keepcoder.Telegram, com.tencent.xinWeChat, net.whatsapp.WhatsApp]

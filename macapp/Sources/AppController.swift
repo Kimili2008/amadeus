@@ -147,6 +147,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         app.addItem(withTitle: "Settings…", action: #selector(menuSettings), keyEquivalent: ",").target = self
         let logs = app.addItem(withTitle: "Show Logs", action: #selector(menuLogs), keyEquivalent: "l")
         logs.keyEquivalentModifierMask = [.command, .option]; logs.target = self
+        app.addItem(withTitle: "Export Diagnostics…", action: #selector(menuDiagnostics), keyEquivalent: "").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "Quit Amadeus", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = app
@@ -178,6 +179,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
 
     @objc private func menuSettings() { showSettings() }
     @objc private func menuLogs() { showLogs() }
+    @objc private func menuDiagnostics() { Diagnostics.export() }
     @objc private func menuReload() { companion.reload() }
 
     // MARK: state
@@ -360,6 +362,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
             settings.lateNightCalls = flag(body, settings.lateNightCalls)
             Log.info("night: late-night calls = \(settings.lateNightCalls)")
             statePush()
+        case "exportDiagnostics": Diagnostics.export()   // BETA-PACK
         case "permissions": showPermissions()
         case "permMic": Permissions.requestMic { [weak self] in self?.statePush() }
         case "permAx": Permissions.requestAccessibility()

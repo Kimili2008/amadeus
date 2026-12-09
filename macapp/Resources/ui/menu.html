@@ -50,7 +50,7 @@
     if (cmd === "restart") AM.send("restart", { unit: arg });
     else if (cmd === "log") AM.send("log", { unit: arg });
     else AM.send(cmd);
-    if (["settings", "showLogs", "quit", "inspectorHint"].includes(cmd)) AM.send("closeMenu");
+    if (["settings", "showLogs", "quit", "inspectorHint", "exportDiagnostics"].includes(cmd)) AM.send("closeMenu");
   }
 
   function render(s) {
@@ -91,6 +91,7 @@
     }
     h += `<li class="act" data-key="*" data-act="settings"><span class="n">*</span>SETTINGS…<span class="r"><span class="k">⌘,</span></span></li>`;
     h += `<li class="act" data-key="0" data-act="showLogs"><span class="n">0</span>SHOW LOGS<span class="r"><span class="k">⌥⌘L</span></span></li>`;
+    h += `<li class="act" data-key="e" data-act="exportDiagnostics"><span class="n">E</span>EXPORT DIAGNOSTICS…</li>`;  // BETA-PACK
     h += `<li class="act" data-key="#" data-act="quit"><span class="n">#</span>QUIT AMADEUS<span class="r"><span class="k">⌘Q</span></span></li>`;
     $("#list").innerHTML = h;
 
