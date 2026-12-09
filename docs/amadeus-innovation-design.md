@@ -1,21 +1,21 @@
 # Amadeus innovation design: the Understanding Ledger
 
-Status: proposal, not yet approved by Kimi. Date: 2026-12-01.
-Process: two brainstorm passes with Claude Code (Opus) on the box, challenged by the orchestrating agent. Pass 1 (4 rounds) produced 37 ideas and a shortlist; Kimi picked four (Fork Replay, Synthetic Lab Mems, Two-sided Forecast Ledger, and her own revision of "Kimi as worker"). Pass 2 (3 rounds, `--effort medium`) deepened those four, fused them into one system and attacked every extension against prior art. Working files: `/workspace/amadeus-brainstorm/` (pass 1) and `/workspace/amadeus-brainstorm/v2/` (pass 2).
+Status: proposal, not yet approved by the user. Date: 2026-12-01.
+Process: two brainstorm passes with Claude Code (Opus) on the box, challenged by the orchestrating agent. Pass 1 (4 rounds) produced 37 ideas and a shortlist; the user picked four (Fork Replay, Synthetic Lab Mems, Two-sided Forecast Ledger, and her own revision of "The user as worker"). Pass 2 (3 rounds, `--effort medium`) deepened those four, fused them into one system and attacked every extension against prior art. Working files: `/workspace/amadeus-brainstorm/` (pass 1) and `/workspace/amadeus-brainstorm/v2/` (pass 2).
 
 Inputs: `docs/amadeus-plan-v3.md` (v3), `docs/access-checklist.md`, `docs/deeptutor-integration-v0.5.md` (out of scope here: RAG, question generation over course material, guided learning, review cards, essay feedback).
-Tags: **[V]** = checked against v3 or an opened source. **[E]** = estimate. No number in this document was measured on Kimi's Mac or against real quota.
+Tags: **[V]** = checked against v3 or an opened source. **[E]** = estimate. No number in this document was measured on the user's Mac or against real quota.
 
 ## 0. Summary
 
-1. **Thesis.** Amadeus runs on *trust earned in both directions and settled by execution*: an AI may act on Kimi's code only as far as she has shown she understands it, and may interrupt her thinking only as far as it has shown it can predict her.
-2. **One data object.** Every idea writes to and reads from one SQLite ledger of **claims** (a proposition, a probability, a holder, and a resolver that settles it). Kimi, Kurisu and the diagnoser are all holders and are all scored.
+1. **Thesis.** Amadeus runs on *trust earned in both directions and settled by execution*: an AI may act on the user's code only as far as she has shown she understands it, and may interrupt her thinking only as far as it has shown it can predict her.
+2. **One data object.** Every idea writes to and reads from one SQLite ledger of **claims** (a proposition, a probability, a holder, and a resolver that settles it). The user, Kurisu and the diagnoser are all holders and are all scored.
 3. **The four ideas, as finally designed:**
-   - **F6' Probe-gated delegation** (Kimi's revision): while Claude Code or Codex work on her projects, Kurisu asks one sharp, *pre-settled* question at a natural moment ("before I hand the worker the keys: if a worker ignores SIGINT, what happens next?"). Her answers set how much autonomy the worker gets on that code. Nothing is ever refused; a skipped or wrong answer only shortens the leash.
+   - **F6' Probe-gated delegation** (The user's revision): while Claude Code or Codex work on her projects, Kurisu asks one sharp, *pre-settled* question at a natural moment ("before I hand the worker the keys: if a worker ignores SIGINT, what happens next?"). Her answers set how much autonomy the worker gets on that code. Nothing is ever refused; a skipped or wrong answer only shortens the leash.
    - **F1 Fork Replay + Transplant**: she re-enters the diagnosed decision point of a failed solve, then meets the *same control decision* on a different problem, uncued first.
    - **F2 Synthetic Lab Mems as minimal pairs**: single-flaw edits of *her own* confirmed transcripts form a labelled test set that audits the thinking diagnoser per flaw type.
    - **F3 Two-sided Forecast Ledger**: three never-pooled streams (self, machine, code). Kurisu forecasts silently on the same propositions and earns the right to break study-mode silence only by beating dumb baselines.
-4. **What changed in pass 2.** "Kimi as worker" became the core of the system rather than an add-on. Four extensions survived prior-art attack and attach to a parent idea (C2 Mutant Viva, C3 Mental-Model CI, A3.1 Earned Interruption, N2 Debt Drill). Eleven were killed or folded (§8).
+4. **What changed in pass 2.** "The user as worker" became the core of the system rather than an add-on. Four extensions survived prior-art attack and attach to a parent idea (C2 Mutant Viva, C3 Mental-Model CI, A3.1 Earned Interruption, N2 Debt Drill). Eleven were killed or folded (§8).
 5. **Cost.** Human time is capped in code at 60 min a week. Model quota in v0.5 is only the optional one-off 30-question experiment, if run. In v1.0 it is about 7–12% Claude plus 5–8% Codex, with an extra 3–5% Claude for the F6' question pool until Codex takes generation **[E]**.
 6. **Nothing here displaces the v1.0 flagship.** F1 and F2 *are* thinking-diagnosis work; the code-side items slip first under the v3 §10.1 hard rule.
 
@@ -36,8 +36,8 @@ If capacity is short, F6', C2 and C3 slip first; F1 and F2 count as thinking-dia
 
 ## 1. Why this is different
 
-- **Tutors grade the student; nobody grades the tutor against that student.** Here Kurisu's forecasts sit in the same ledger as Kimi's and are scored the same way.
-- **Coding assistants set autonomy by permission settings, not by what the human understands.** Here a worker's mode and `max_events` are a function of Kimi's settled understanding of the code it touches.
+- **Tutors grade the student; nobody grades the tutor against that student.** Here Kurisu's forecasts sit in the same ledger as the user's and are scored the same way.
+- **Coding assistants set autonomy by permission settings, not by what the human understands.** Here a worker's mode and `max_events` are a function of the user's settled understanding of the code it touches.
 - **The problem is documented.** Prather et al. found GenAI compounds novices' metacognitive difficulties and that struggling students accepted more suggestions ([arXiv 2405.17739](https://arxiv.org/abs/2405.17739)) [V]. "Comprehension debt" is an established 2025 term ([Osmani](https://addyosmani.com/blog/comprehension-debt/)), and the closest academic study ([Ahmad, arXiv 2604.13277](https://arxiv.org/abs/2604.13277)) calls for "operational and measurable indicators" as future work [V].
 - **What we claim, precisely:** not the term, and not "ask questions about code" ([AutoMCQ, arXiv 2505.16430](https://arxiv.org/abs/2505.16430) generates code-comprehension questions). We claim (a) an execution-settled, per-symbol, per-person ledger, (b) claims that go stale when the code changes, and (c) using the ledger as a *control signal* on the AI. Among systems found in both passes, none ties an AI's agency budget to measured human understanding. That is "none we found", not "none exist".
 
@@ -55,12 +55,12 @@ Three corrections found by checking v3 during pass 2 [V]:
 - v0.5 opens only `plan_only` (no write tools, no Bash; §6.9, Appendix A), so a gate in v0.5 could only run in shadow mode and would change nothing. F6' therefore starts in v1.0: shadow first, then enforcement once `execute_in_sandbox` opens.
 - In study mode the Gatekeeper is in Do Not Disturb and Kurisu does not speak proactively (§7.1). Any in-session speech must earn an exception (A3.1).
 
-## 3. F6': Probe-gated delegation (workers question Kimi)
+## 3. F6': Probe-gated delegation (workers question the user)
 
-**Problem.** When workers build Amadeus or her RL project, code accumulates that Kimi could not explain or modify. Asking questions afterwards (AutoMCQ-style) reports the gap but changes nothing.
+**Problem.** When workers build Amadeus or her RL project, code accumulates that the user could not explain or modify. Asking questions afterwards (AutoMCQ-style) reports the gap but changes nothing.
 
 **Mechanism.**
-1. **Debt.** The Indexer marks AI-written or mixed Python symbols that have no live, execution-settled, passed Kimi claim. Symbols she wrote herself are not debt until an AI changes them.
+1. **Debt.** The Indexer marks AI-written or mixed Python symbols that have no live, execution-settled, passed the user claim. Symbols she wrote herself are not debt until an AI changes them.
 2. **Nightly question pool.** Take the top K debt symbols by `debt × fan_in × churn`, plus 20% uniformly random picks (so the evaluation is not biased by the selector). Claude generates questions at the start of v1.0 (`--json-schema`), and for the optional v0.5 30-question experiment; Codex takes over in v1.0 once available (`codex exec -s read-only --output-schema`), per the §6.5 preference for Codex on repo work. The C2 mutator adds questions with no LLM.
 3. **Pre-settle.** The resolver runner executes each candidate twice in a throwaway `git worktree`; nondeterministic results are dropped. The answer is known before she is asked, so the reveal is instant and cannot be argued by an LLM.
 4. **Anti-trivia filters.**
@@ -116,7 +116,7 @@ Prior art turns plain-English explanations into code to *grade* them once ([Smit
 - **Experiment:** 10 assertions over 4 weeks. **Pass:** ≥ 8 accepted with ≤ 1 line of edits, ≥ 1 real drift caught, false alarms ≤ 30%. **Fail:** < 6 accepted or false alarms > 50%.
 
 ### 3.3 Extension N2: Debt Drill (opt-in, preregistered n-of-1)
-Every two weeks, pick a module at random within a debt stratum; she makes a specified change unaided for 25 min while thinking aloud. Outcomes: time to pass a hidden test, error count, and explanation latency (one of Ahmad's candidate indicators). Preregister the hypothesis "ledger debt predicts unaided modification cost for this learner" and the analysis (within-person Spearman). With about 24 drills a year it detects only large effects (about r ≈ 0.55 at 80% power) **[E]**. It cannot validate a measure; it can produce honest single-subject evidence and, if Kimi chooses, an anonymised dataset. The transcript also feeds the flagship diagnoser, so building and studying share one data stream.
+Every two weeks, pick a module at random within a debt stratum; she makes a specified change unaided for 25 min while thinking aloud. Outcomes: time to pass a hidden test, error count, and explanation latency (one of Ahmad's candidate indicators). Preregister the hypothesis "ledger debt predicts unaided modification cost for this learner" and the analysis (within-person Spearman). With about 24 drills a year it detects only large effects (about r ≈ 0.55 at 80% power) **[E]**. It cannot validate a measure; it can produce honest single-subject evidence and, if the user chooses, an anonymised dataset. The transcript also feeds the flagship diagnoser, so building and studying share one data stream.
 - **Continue rule (week 8):** she completes ≥ 80% of scheduled drills; otherwise stop. First item dropped when time is short.
 
 ## 4. F1: Fork Replay and Transplant
@@ -124,7 +124,7 @@ Every two weeks, pick a module at random within a debt stratum; she makes a spec
 **Problem.** v3 diagnosis (§10.1) is a retrospective report. Knowing "I started computing without checking constraints at minute 7" does not change what she does next time.
 
 **Mechanism.**
-1. A Kimi-confirmed critical moment becomes a fork record: problem, transcript span, control-error category with category-table version, the decision she took, and the move the official solution made instead (v3: stay close to the official solution).
+1. A the user-confirmed critical moment becomes a fork record: problem, transcript span, control-error category with category-table version, the decision she took, and the move the official solution made instead (v3: stay close to the official solution).
 2. Before she has seen the solution, the box-free pipeline rebuilds a "you are here" card (cropped handwriting plus her last spoken line). She taps p(unstuck within N min), then restarts from the fork.
 3. **Transplant.** Claude *selects* (never generates) a problem from her current or earlier sheets that needs the same control decision on a different surface. The match reasoning is stored but hidden from her.
 4. **Uncued attempt** with think-aloud; if she fails, a **cued attempt** where Kurisu names the original fork.
@@ -134,7 +134,7 @@ Every two weeks, pick a module at random within a debt stratum; she makes a spec
 
 **Where it runs.** Entirely on the Mac (personal transcripts). Claude does transplant selection and recurrence judging via the Dispatcher. No Codex, no box.
 
-**Integration with v3.** §10.1 thinking diagnosis (episodes, versioned category table, "Kimi confirms facts only", two-weekly statistics, where F1 results appear).
+**Integration with v3.** §10.1 thinking diagnosis (episodes, versioned category table, "The user confirms facts only", two-weekly statistics, where F1 results appear).
 
 **Risks.** Mislocated forks; a transplant that does not really match (match reasoning is reviewable in the report); enforcing "not seen the solution" when sheets ship with answers; time (one session a week, second on the drop list).
 
@@ -149,7 +149,7 @@ Every two weeks, pick a module at random within a debt stratum; she makes a spec
 **Mechanism.**
 1. Source: the 20–30 confirmed problems v3 §10.1 already requires.
 2. For each flaw type in the *frozen* category table, Claude edits one localized span of a real transcript: insert one flaw into a clean segment (for example, remove the verification episode) or repair one real flaw. Each pair differs only in that span. This replaces whole-transcript generation from pass 1, which kept her voice and fixed the over-coherence problem.
-3. Validity: an automatic diff-size limit plus a second-model check ("exactly one change?"); Kimi spot-checks 1 pair in 5 for realism (about 5 min). This doubles as diagnosis practice for her.
+3. Validity: an automatic diff-size limit plus a second-model check ("exactly one change?"); the user spot-checks 1 pair in 5 for realism (about 5 min). This doubles as diagnosis practice for her.
 4. Blind run: the frozen diagnoser (v3 freezes the model during the pilot) scores shuffled items.
 5. `diag_audit` reports sensitivity and false-positive rate per flaw type. Types below threshold show as **"unverified"** in the two-weekly statistics and cannot drive A3.1 nudges.
 6. Secondary stream, reported separately: real failure traces from failed Dispatcher tasks' `events.jsonl`, coded with the same episodes (Schoenfeld episodes have been applied to LLM reasoning traces: [Li et al., EMNLP 2025](https://aclanthology.org/2025.emnlp-main.922/)).
@@ -168,14 +168,14 @@ Every two weeks, pick a module at random within a debt stratum; she makes a spec
 
 ## 6. F3: Two-sided Forecast Ledger
 
-**Problem.** Calibration training usually uses a few exam-level judgements, which gives almost no data. And Kurisu's own claims about Kimi are never checked.
+**Problem.** Calibration training usually uses a few exam-level judgements, which gives almost no data. And Kurisu's own claims about the user are never checked.
 
 **Mechanism.**
 1. **Three streams, never pooled** (calibration about machines may not transfer to calibration about herself):
    - **machine** (from v0.5): in the `delegate_task` confirmation dialog she taps p(task succeeds and I accept the result); settled from task state and her accept/reject (§6.4, §6.12).
    - **self** (from v1.0): when a think-aloud recording starts, p(solved without a hint within 30 min); settled by the photo upload or a done-tap timestamp.
    - **code**: the confidence taps from F6', C2 and C3.
-2. **Kurisu posts silently on the same propositions** before Kimi answers, using brain calls that already exist (Gemini Flash, v3 §2.3).
+2. **Kurisu posts silently on the same propositions** before the user answers, using brain calls that already exist (Gemini Flash, v3 §2.3).
 3. **Reporting** per stream: Brier score split into reliability and resolution (3 bins matching the taps), always shown beside base-rate and last-outcome baselines, with skill against the better baseline. Count effective sample size by session, not by forecast. Sandbagging at 0.5 collapses resolution and shows up.
 
 **Why it breaks the mold.** The learner and the AI forecast the same propositions and are held to the same scoring rule. Prior calibration work is exam-level and learner-only; LLM-forecasts-novice work scores only the model.
@@ -190,8 +190,8 @@ Every two weeks, pick a module at random within a debt stratum; she makes a spec
 
 ### 6.1 Extension A3.1: Earned Interruption
 - **The privilege:** breaking study-mode silence for at most one metacognitive nudge per session (for example, "20 minutes in implementation without checking constraints"). Off by default, per §7.1.
-- **Switches on only if all hold:** Kimi opted in via `rules.yaml`; Kurisu's self-stream Brier beats the better baseline by ≥ 0.02 over ≥ 100 settled forecasts across ≥ 15 sessions; the nudge's flaw type is F2-verified.
-- **Revoked automatically** if skill falls below baseline on a rolling window or Kimi rates 2 of the last 5 nudges unhelpful.
+- **Switches on only if all hold:** The user opted in via `rules.yaml`; Kurisu's self-stream Brier beats the better baseline by ≥ 0.02 over ≥ 100 settled forecasts across ≥ 15 sessions; the nudge's flaw type is F2-verified.
+- **Revoked automatically** if skill falls below baseline on a rolling window or the user rates 2 of the last 5 nudges unhelpful.
 - **Shadow first:** each would-be nudge is logged with whether what followed would have justified it.
 - **Prior art:** negotiable open learner models show system and student beliefs side by side ([Bull & Pain 1995, Mr Collins](https://research.birmingham.ac.uk/en/publications/mr-collins-a-collaboratively-constructed-inspectable-student-mode)); the assistance-dilemma literature gates the *student's* help-seeking ([Koedinger & Aleven 2007](https://link.springer.com/doi/10.1007/s10648-007-9049-0)). We found no tutor whose own right to intervene is gated by its calibration on one learner.
 - **Expected result:** it may never switch on. That still confirms the thesis.
@@ -231,7 +231,7 @@ CREATE TABLE artifacts (artifact_id INTEGER PRIMARY KEY,
   kind TEXT CHECK (kind IN ('code_symbol','sheet_step','fork')),
   repo TEXT, path TEXT, symbol TEXT, problem_ref TEXT,
   content_hash TEXT, head_commit TEXT,
-  author_kind TEXT CHECK (author_kind IN ('kimi','ai','mixed')),
+  author_kind TEXT CHECK (author_kind IN ('the user','ai','mixed')),
   fan_in INTEGER, churn_30d INTEGER, excluded TEXT, updated_at TEXT);
 
 CREATE TABLE resolvers (resolver_id INTEGER PRIMARY KEY,
@@ -241,7 +241,7 @@ CREATE TABLE resolvers (resolver_id INTEGER PRIMARY KEY,
 CREATE TABLE claims (claim_id INTEGER PRIMARY KEY,
   artifact_id INTEGER REFERENCES artifacts, hash_at_post TEXT,
   stream TEXT CHECK (stream IN ('code','self','machine','diagnoser')),
-  holder TEXT CHECK (holder IN ('kimi','kurisu','diagnoser')),
+  holder TEXT CHECK (holder IN ('the user','kurisu','diagnoser')),
   proposition TEXT, p REAL, posted_at TEXT, resolver_id INTEGER REFERENCES resolvers,
   status TEXT CHECK (status IN ('open','settled','stale','void','disputed')),
   outcome INTEGER, settled_at TEXT,
@@ -280,7 +280,7 @@ CREATE VIEW debt AS
 SELECT a.* FROM artifacts a
 WHERE a.kind = 'code_symbol' AND a.author_kind IN ('ai','mixed') AND a.excluded IS NULL
   AND NOT EXISTS (SELECT 1 FROM claims c
-    WHERE c.artifact_id = a.artifact_id AND c.holder = 'kimi' AND c.status = 'settled'
+    WHERE c.artifact_id = a.artifact_id AND c.holder = 'the user' AND c.status = 'settled'
       AND c.outcome = 1 AND c.settled_by = 'exec' AND c.hash_at_post = a.content_hash);
 ```
 
@@ -290,7 +290,7 @@ WHERE a.kind = 'code_symbol' AND a.author_kind IN ('ai','mixed') AND a.excluded 
 flowchart TD
   subgraph Code["Code side: Amadeus repo, RL project"]
     G["git commits + Dispatcher change list §6.9"] --> IX["Indexer: symbol, AST hash, fan-in, author"]
-    IX -->|"hash changed"| ST["Kimi claims go stale"]
+    IX -->|"hash changed"| ST["The user claims go stale"]
     IX --> DEBT["debt view"]
     ST --> DEBT
     DEBT --> GEN["Nightly pool: Claude then Codex in v1.0 + C2 mutator"]
@@ -303,10 +303,10 @@ flowchart TD
     POOL --> GK
     GK -->|"allowed"| ASK["Kurisu asks one question + card"]
     GK -->|"blocked"| LOG["Speech log only"]
-    ASK --> ANS["Kimi: answer + confidence, or Skip"]
+    ASK --> ANS["The user: answer + confidence, or Skip"]
   end
   ANS --> CL[("Ledger: claims settled instantly")]
-  ANS -->|"why / 2 examples"| C3["C3: Codex drafts assertion, Kimi accepts"]
+  ANS -->|"why / 2 examples"| C3["C3: Codex drafts assertion, the user accepts"]
   C3 --> CI["Runs on every commit"]
   CI -->|"fails"| ST
   CL --> COV["Coverage of touched symbols"]
@@ -376,25 +376,25 @@ Hard sub-cap in code: ledger jobs may use at most 15% of the Claude week and 10%
 
 | Idea | Why |
 |---|---|
-| Shadow Kurisu (MRT over speak/gesture/silence), Tutor Packet | Not chosen by Kimi in pass 1 |
-| Kimi's Twin as an agent or market participant | An n-of-1 predictor cannot beat "same as last time" (pass 1 killed the same "Ghost" idea). Selection uses a heuristic with an LLM challenger allowed only if it wins on log-loss; forecasting folds into A3.1 |
+| Shadow Kurisu (MRT over speak/gesture/silence), Tutor Packet | Not chosen by the user in pass 1 |
+| the user's Twin as an agent or market participant | An n-of-1 predictor cannot beat "same as last time" (pass 1 killed the same "Ghost" idea). Selection uses a heuristic with an LLM challenger allowed only if it wins on log-loss; forecasting folds into A3.1 |
 | Debt Drill framed as a "validated measure" | n = 1 cannot validate a measure; reframed as a preregistered case study |
 | Hard blocking gate that refuses tasks | Would become a compliance gate; replaced by budget changes and free skips, reusing `awaiting_approval` |
 | Spoken in-session micro-forecasts | Breaks §7.1 study-mode silence; Kurisu forecasts silently |
 | Sealed Diff (predict which files a worker touches) | Mostly measures knowing the repo layout ([PRIMM](https://static.raspberrypi.org/files/curriculum/quickreads/11-Pedagogy_Summary_PRIMM_V4_2023.pdf)-style prediction survives as the question format) |
 | Blind Reconstructor (rebuild the design from her explanation) | No executable oracle, so an LLM judges; C3 is strictly better |
-| Skeleton Sovereignty (only Kimi writes signatures, blame-checked) | Blame checks are brittle and writing signatures stalls a novice; only the two input→output examples survive, as C3 input |
+| Skeleton Sovereignty (only the user writes signatures, blame-checked) | Blame checks are brittle and writing signatures stalls a novice; only the two input→output examples survive, as C3 input |
 | Blackout Drill as an idea | It is "practise without AI"; survives only as the N2 protocol |
 | Diagnose the Agent as a separate idea | Prior art (Li et al. EMNLP 2025); survives as F2's secondary stream |
 | Branch Museum (take a different branch each revisit) | "Solve it several ways" with nothing new |
-| Kimi as Planter of synthetic flaws | Spends study time making fakes |
+| the user as Planter of synthetic flaws | Spends study time making fakes |
 | "Comprehension debt" as our own term | Already taken; we cite it and claim only the measurement and control loop |
 | Pooling Brier scores across streams | Calibration about machines may not transfer to calibration about herself |
 | Running personal-transcript jobs on the box | Access-checklist: anything on the box may be exfiltrated |
 
 ## 10. Open questions
 
-1. **Oxford rules on AI use** for assessed and formative work were not checked. Until they are, `excluded = 'assessed'` is on by default and F6' starts on Amadeus and the RL project only.
+1. **university rules on AI use** for assessed and formative work were not checked. Until they are, `excluded = 'assessed'` is on by default and F6' starts on Amadeus and the RL project only.
 2. Whether Claude Code and Codex add a co-author commit trailer by default (affects `author_kind` inference).
 3. macOS sandboxing for the resolver runner beyond the AST allowlist.
 4. The §6.9 spike result on `dontAsk` + `--add-dir` reads; F6' in v1.0, and the optional v0.5 30-question experiment, still depend on it.

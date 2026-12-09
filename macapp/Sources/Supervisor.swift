@@ -254,11 +254,149 @@ final class Supervisor {
     private var coreProcAlive: Bool { coreProc.map { !$0.exited } ?? false }
 
     func start() {
+        // LAUNCHRESTART: every launch starts core + OLV fresh (new code), unless a study / sleep lock is running.
+        // Polling begins only after the old services are gone and their ports are free.
+        let supervised = Settings.shared.supervise("olv") && Settings.shared.supervise("core")
+        guard supervised else {
+            Log.info("launch restart: skipped (olv/core unsupervised)")
+            beginPolling()
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Supervisor.freshStartCleanup()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    Log.info("launch restart: \(result)")
+                    self.beginPolling()
+                }
+            }
+        }
+    }
+
+    private func beginPolling() {
+        guard !quitting, timer == nil else { return }
         Log.info("supervisor: attach-first probe of :12393 :12394 :12396")
         tick()
         timer = Timer.scheduledTimer(withTimeInterval: Supervisor.pollInterval, repeats: true) { _ in
             MainActor.assumeIsolated { self.tick() }
         }
+    }
+
+    // MARK: LAUNCHRESTART: stop old core / OLV at launch
+
+    /// Ports whose processes are never touched.
+    nonisolated static let protectedPorts: [UInt16] = [7769, 8880]
+
+    private struct PS { let pid: Int32; let ppid: Int32; let pgid: Int32; let cmd: String }
+
+    private nonisolated static func processTable() -> [PS] {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/ps")
+        p.arguments = ["-axo", "pid=,ppid=,pgid=,command="]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return [] }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        var rows: [PS] = []
+        for line in (String(data: data, encoding: .utf8) ?? "").split(separator: "\n") {
+            let parts = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
+            guard parts.count >= 3, let a = Int32(parts[0]), let b = Int32(parts[1]), let c = Int32(parts[2]) else { continue }
+            rows.append(PS(pid: a, ppid: b, pgid: c, cmd: parts.count > 3 ? String(parts[3]) : ""))
+        }
+        return rows
+    }
+
+    private nonisolated static func listeningPIDs(port: UInt16) -> [Int32] {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        p.arguments = ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-t"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return [] }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (String(data: data, encoding: .utf8) ?? "").split(separator: "\n")
+            .compactMap { Int32($0.trimmingCharacters(in: .whitespaces)) }
+    }
+
+    /// Blocking (run off the main thread). Returns a one-line log summary.
+    /// No lock running -> SIGTERM (then SIGKILL) the listeners on :12393 / :12394, their descendants, and their
+    /// `uv run` / start-all.sh parents; wait up to 15 s for both ports to free. Never touches :7769 / :8880.
+    nonisolated static func freshStartCleanup() -> String {
+        let targets = listeningPIDs(port: 12393) + listeningPIDs(port: 12394)
+        if targets.isEmpty { return "no old core/OLV listening; nothing to stop" }
+        let helper = LockHelper.status()
+        if helper.locked {
+            return "lock active (\(helper.kind ?? "?")); leaving the running services alone and reusing them"
+        }
+        let table = processTable()
+        var children: [Int32: [Int32]] = [:]
+        var byPID: [Int32: PS] = [:]
+        for r in table { children[r.ppid, default: []].append(r.pid); byPID[r.pid] = r }
+        func subtree(_ root: Int32) -> Set<Int32> {
+            var seen: Set<Int32> = [root]
+            var stack = [root]
+            while let n = stack.popLast() {
+                for c in children[n] ?? [] where !seen.contains(c) { seen.insert(c); stack.append(c) }
+            }
+            return seen
+        }
+        // protected: :7769 / :8880 listeners and everything under them
+        var protected: Set<Int32> = []
+        for port in protectedPorts { for pid in listeningPIDs(port: port) { protected.formUnion(subtree(pid)) } }
+        // roots: the listener, plus ancestors that are `uv run` or start-all.sh (the orphan-makers)
+        var roots: Set<Int32> = []
+        for t in targets {
+            roots.insert(t)
+            var cur = byPID[t]
+            while let c = cur, let parent = byPID[c.ppid], parent.pid > 1 {
+                let isUV = parent.cmd.split(separator: " ").first.map { ($0 as NSString).lastPathComponent == "uv" } ?? false
+                let isLauncher = parent.cmd.contains("start-all.sh")
+                guard isUV || isLauncher else { break }
+                roots.insert(parent.pid)
+                cur = parent
+            }
+        }
+        var victims: Set<Int32> = []
+        for r in roots { victims.formUnion(subtree(r)) }
+        victims.subtract(protected)
+        victims.remove(getpid())
+        // an ancestor of ours (the shell that launched the app, ...) must never be killed
+        var anc = getppid()
+        while anc > 1, let r = byPID[anc] { victims.remove(anc); anc = r.ppid }
+        let list = victims.sorted()
+        // process groups led by a root (own group, not ours): signal the group too, so no child escapes
+        let myGroup = getpgrp()
+        let groups = Set(roots.compactMap { r -> Int32? in
+            guard let row = byPID[r], row.pgid == row.pid, row.pgid != myGroup, row.pgid > 1 else { return nil }
+            let members = table.filter { $0.pgid == row.pgid }.map { $0.pid }
+            return members.allSatisfy({ victims.contains($0) }) ? row.pgid : nil
+        })
+        Log.info("launch restart: stopping \(list.count) process(es) of the old core/OLV (listeners \(targets.sorted()))")
+        for pid in list { kill(pid, SIGTERM) }
+        for g in groups { kill(-g, SIGTERM) }
+        func anyAlive() -> Bool { list.contains { pidAlive($0) } }
+        var deadline = Date().addingTimeInterval(6)
+        while anyAlive() && Date() < deadline { usleep(200_000) }
+        var killed = false
+        if anyAlive() {
+            killed = true
+            Log.warn("launch restart: processes still alive after 6 s, sending SIGKILL")
+            for pid in list where pidAlive(pid) { kill(pid, SIGKILL) }
+            for g in groups { kill(-g, SIGKILL) }
+            usleep(500_000)
+        }
+        deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            if listeningPIDs(port: 12393).isEmpty && listeningPIDs(port: 12394).isEmpty {
+                return "stopped \(list.count) process(es)\(killed ? " (SIGKILL needed)" : ""); ports free, starting fresh"
+            }
+            usleep(250_000)
+        }
+        return "stopped old processes but :12393/:12394 still busy after 15 s; the normal supervisor logic takes over"
     }
 
     // MARK: probing
@@ -658,7 +796,7 @@ final class Supervisor {
         if let last = lastAskAt, now.timeIntervalSince(last) < Supervisor.askAgainAfter { return }
         asking = true
         lastAskAt = now
-        Log.warn("core: attached core hung, asking Kimi")
+        Log.warn("core: attached core hung, asking the user")
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }

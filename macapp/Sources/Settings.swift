@@ -108,7 +108,7 @@ final class Settings {
             defaults = UserDefaults(suiteName: Settings.suiteName) ?? .standard
         }
         defaults.register(defaults: [
-            "idleIntervalSeconds": 3600,   // IDLE1H (Kimi, 2026-12-06): 1 hour
+            "idleIntervalSeconds": 3600,   // IDLE1H (the user, 2026-12-06): 1 hour
             "proactiveSpeak": true,
             "alwaysOnTop": false,
             "startClickThrough": false,
@@ -140,7 +140,7 @@ final class Settings {
 
     // MARK: LOCK1 study lock
 
-    /// Settings ▸ PROPOSE LOCKS. Off = Kurisu never offers a lock on her own; Kimi's own request still shows the card.
+    /// Settings ▸ PROPOSE LOCKS. Off = Kurisu never offers a lock on her own; the user's own request still shows the card.
     var proposeLocks: Bool {
         get { defaults.bool(forKey: "proposeLocks") }
         set { defaults.set(newValue, forKey: "proposeLocks") }

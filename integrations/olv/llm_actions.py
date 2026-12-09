@@ -1,7 +1,7 @@
 """LLM-decided actions for the OLV conversation (the primary speech-action path).
 
 The conversation LLM (Kurisu's persona) may put ONE compact markup block in its normal
-reply when Kimi asks for something on the Mac:
+reply when the user asks for something on the Mac:
 
     <act>[{"name":"dim","args":{"level":0.5}}]</act>[neutral] ...Japanese... ||EN|| ...
 
@@ -50,7 +50,7 @@ log: Any = logging.getLogger("amadeus.llm_actions")  # the bridge swaps in logur
 
 MAX_ACTIONS = 3
 MAX_PAYLOAD = 600  # characters inside one <act> block; longer is dropped unparsed
-PREFIX_CHARS = 16  # at most this much of Kimi's words ever reaches the log
+PREFIX_CHARS = 16  # at most this much of the user's words ever reaches the log
 TOOLS_SENTINEL = "__API_NOT_SUPPORT_TOOLS__"  # OLV's in-band "no native tools" marker
 
 TAG_RE = re.compile(r"<\s*(/?)\s*act\s*>", re.IGNORECASE)
@@ -353,7 +353,7 @@ def current_turn() -> Turn | None:
 
 
 def user_text_of(input_data: Any) -> str:
-    """Kimi's own words in an OLV BatchInput (TextSource.INPUT only, not clipboard)."""
+    """The user's own words in an OLV BatchInput (TextSource.INPUT only, not clipboard)."""
     parts = []
     for t in getattr(input_data, "texts", None) or []:
         src = getattr(getattr(t, "source", None), "value", getattr(t, "source", None))
@@ -418,11 +418,11 @@ async def filter_stream(stream: AsyncIterator[Any]) -> AsyncIterator[Any]:
 # OLV's conf.yaml lists the older actions; this keeps conf.yaml unchanged).
 STUDY_HINT = (
     "## Study and sleep mode (more action names for the same <act> block)\n"
-    "study {}: Kimi asks to start study mode or focus mode, in any language. It runs Kimi's \"Study Mode\" "
-    "shortcut (Focus on, playlist, course files); your window shrinks and you stay quiet until Kimi exits. "
-    "study_exit {}: Kimi asks to exit or end study mode (also ends sleep mode). sleep {}: Kimi asks for sleep mode. "
+    "study {}: The user asks to start study mode or focus mode, in any language. It runs the user's \"Study Mode\" "
+    "shortcut (Focus on, playlist, course files); your window shrinks and you stay quiet until the user exits. "
+    "study_exit {}: The user asks to exit or end study mode (also ends sleep mode). sleep {}: The user asks for sleep mode. "
     "The shortcut's result is not known when you reply: say only that you are starting it, never that it is "
-    "already on or done. If it fails, Amadeus tells Kimi separately. "
+    "already on or done. If it fails, Amadeus tells the user separately. "
     "If a \"Study lock\" section below says so, the study action opens the study lock card instead (LOCK1)."
 )
 
@@ -450,7 +450,7 @@ def _with_system(args: tuple[Any, ...], kwargs: dict[str, Any], edit: Callable[[
 
 
 def with_agenda(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
-    """AMA-20: append Kimi's schedule/tasks (from the core) and the AMA-22 study hint to the
+    """AMA-20: append the user's schedule/tasks (from the core) and the AMA-22 study hint to the
     `system` argument of chat_completion(messages, system, tools=...). Unchanged on any problem."""
     try:
         return _with_system(args, kwargs, _system_extras)
@@ -460,7 +460,7 @@ def with_agenda(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[tuple[An
 
 
 def search_query_for_turn() -> str | None:
-    """Kimi's words of the current (non-proactive) turn if they look like a search question."""
+    """The user's words of the current (non-proactive) turn if they look like a search question."""
     turn = current_turn()
     if turn is None or not turn.allow_actions:
         return None
@@ -529,7 +529,7 @@ def wrap_chat(chat: Callable[..., AsyncIterator[Any]], **turn_kwargs: Any) -> Ca
             async for item in chat(input_data, *args, **kwargs):
                 yield item
         finally:
-            turn.finish()  # also on interruption: Kimi's request still stands
+            turn.finish()  # also on interruption: The user's request still stands
             _mem.report_turn(turn.user_text, "".join(turn.reply), not turn.allow_actions)  # MEM: session transcript
             if not turn.allow_actions:  # LOCKCALL: a proactive (call) turn may owe the core its opening
                 if _call.current() is not None:

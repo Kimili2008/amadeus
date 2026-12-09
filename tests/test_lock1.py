@@ -288,7 +288,7 @@ def test_fixed_lines_follow_persona(line):
     jp, en = line.split(" ||EN|| ")
     assert re.match(r"^\[(neutral|sad)\] ", jp)
     assert re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", jp) and en.isascii()
-    for name in ("okabe", "rintaro", "christina", "kimi", "zihe"):
+    for name in ("okabe", "rintaro", "christina", "the user", "the user"):
         assert name not in line.lower()
 
 

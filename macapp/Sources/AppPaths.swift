@@ -3,7 +3,7 @@ import Foundation
 /// BETA-PACK: where the core, OLV, fillers and logs live. One setting decides it:
 ///   env `AMADEUS_HOME`, or the defaults key `amadeusHome` (the beta installer writes it), = a beta root
 ///   (`~/Library/Application Support/AmadeusBeta`): root/core, root/olv, root/fillers, root/keys.env, root/logs.
-///   Neither set = the developer layout under ~/Developer (Kimi's own setup, unchanged).
+///   Neither set = the developer layout under ~/Developer (the user's own setup, unchanged).
 /// Pure (Foundation only) so build/betapack-check can test it with a tiny main.
 struct AppPaths: Equatable {
     let beta: Bool

@@ -52,6 +52,6 @@ def test_notes_follow_persona_rules():
     for note in (NIGHT_NOTE_1, NIGHT_NOTE_2):
         assert note.isascii()
         assert "||EN||" in note and "Japanese" in note
-        assert "Kimi" not in note
+        assert "The user" not in note
         assert "Never use the user's name" in note
         assert "timers" in note and "the system" in note

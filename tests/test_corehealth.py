@@ -163,7 +163,7 @@ def test_fixed_line_follows_the_persona_rules():
     line = core_status.CORE_DOWN_LINE
     assert any(ord(c) > 0x3000 for c in line.split("||EN||")[0])  # the Japanese half is real text at runtime
     assert "||EN||" in line and "Sorry, I can't do that right now. The core isn't running." in line
-    assert "Kimi" not in line
+    assert "The user" not in line
 
 
 def test_global_status_is_inert_in_tests():

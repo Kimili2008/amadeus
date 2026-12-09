@@ -1,6 +1,6 @@
 # Amadeus Technical Implementation Plan (Revised Edition v3)
 
-Revision date: 2026-12-01 · Supersedes: v2 (morning edition of 2026-12-01) · Earlier: *Amadeus Technical Implementation Plan* (2026-11-30, 5252) · Background: *Amadeus Project Research Report* (2026-11-26, 4927) · Also incorporates Kimi's earlier Claude conversation notes
+Revision date: 2026-12-01 · Supersedes: v2 (morning edition of 2026-12-01) · Earlier: *Amadeus Technical Implementation Plan* (2026-11-30, 5252) · Background: *Amadeus Project Research Report* (2026-11-26, 4927) · Also incorporates the user's earlier Claude conversation notes
 
 > **Superseded by [v4](amadeus-plan-v4.md) (2026-12-05).** v4 keeps the sections it does not rewrite (permissions, task hub design, models and cost) and cites them as "v3 §n".
 
@@ -20,7 +20,7 @@ Revision date: 2026-12-01 · Supersedes: v2 (morning edition of 2026-12-01) · E
 2. **Goal tiers**: the minimum goal is "a Kurisu who moves and speaks"; the maximum goal is "a study assistant that improves self-study, plus a life secretary." The flagship of v1.0 is **thinking diagnosis**. The task hub is a supporting capability and must not crowd it out (§2.1, §10).
 3. **Task hub**: Amadeus plans, delegates, tracks, and reports; complex tasks go to Claude Code (`claude -p`, and the Agent SDK when needed) and Codex (`codex exec`). **Feasibility: conditionally feasible**, but the feasibility conditions are limited to the three items that can actually fail and that need measurement or verification (§6.2).
 4. **Delete = move to the macOS Trash**. There is no longer a `_pending-deletion` folder; tools must not use `rm`.
-5. **Forced blocking is weaker in practice than the conversation assumed** (§7.4): SelfControl has a CLI and cannot be undone early, but it requires an administrator-authorization dialog; Jomo only works in Shortcuts on the iPhone, and **there is no evidence that a Mac can trigger it directly**; Focus can sync across devices, but it is only Do Not Disturb, not blocking, and Kimi can turn it off manually at any time. The plan has been rewritten and scaled down to these limits.
+5. **Forced blocking is weaker in practice than the conversation assumed** (§7.4): SelfControl has a CLI and cannot be undone early, but it requires an administrator-authorization dialog; Jomo only works in Shortcuts on the iPhone, and **there is no evidence that a Mac can trigger it directly**; Focus can sync across devices, but it is only Do Not Disturb, not blocking, and the user can turn it off manually at any time. The plan has been rewritten and scaled down to these limits.
 
 ### 1.2 Change table relative to v2
 
@@ -37,7 +37,7 @@ Revision date: 2026-12-01 · Supersedes: v2 (morning edition of 2026-12-01) · E
 | Forced blocking | Loosely carried over from 4927 | Rewritten from verification results: SelfControl CLI details, Jomo limitations, no evidence for Mac→iPhone triggering | §7.4 |
 | Study mode | Mentioned in passing | Documents the real behavior of the `shortcuts` CLI (a Shortcut that shows a dialog will hang the process) and the conditions for Focus sync | §7.1 |
 | Conversation notes | Largely missing | The v0.1 pipeline, goal tiers, study plan, OLV details, model copyright, all v0.5 features, v1.0 thinking diagnosis, and capability boundaries are all absorbed into the body | §2, §3, §7, §10 |
-| Late-night reminders | 4927: propose a bedtime lock on the third reminder | Follow the conversation notes: **firmer on the second reminder, silent on the third**; a bedtime lock can be triggered only by a rule Kimi wrote in advance | §7.3 |
+| Late-night reminders | 4927: propose a bedtime lock on the third reminder | Follow the conversation notes: **firmer on the second reminder, silent on the third**; a bedtime lock can be triggered only by a rule the user wrote in advance | §7.3 |
 | plan_only mode | Relied on the permission bridge | Take structured results with `--output-format json --json-schema`; the worker is given neither write tools nor Bash, so **even the bridge is unnecessary** | §6.9 |
 | Roadmap | Worker spike and Dispatcher scheduled for weeks 4–6 | Internal v0.5 priorities changed to: study mode / briefing > forced blocking > Dispatcher MVP; Dispatcher may slip to the end of v0.5 | §10 |
 
@@ -51,13 +51,13 @@ Revision date: 2026-12-01 · Supersedes: v2 (morning edition of 2026-12-01) · E
 - **Maximum goal**: a study assistant that can improve self-study, also serving as a life secretary (v0.5 life secretary; v1.0 study partner).
 - Attitude: the cooler the better, but every step must have a deliverable.
 - Versions: v0.1 moves and can chat (about 4 weeks) → v0.5 life secretary + a minimal task hub (about 6 more weeks) → v1.0 study partner, **with thinking diagnosis as the flagship** (one semester).
-- **New capability (the task hub)**: Kimi mainly talks only with Amadeus; she delegates complex work to workers. Progress is queryable and interruptible, and results are reported in Kurisu's voice. It serves the life secretary and study work; it is **not a new main line**.
+- **New capability (the task hub)**: The user mainly talks only with Amadeus; she delegates complex work to workers. Progress is queryable and interruptible, and results are reported in Kurisu's voice. It serves the life secretary and study work; it is **not a new main line**.
 
 ### 2.2 Capability boundaries
 
-- Can look at the screen (screenshots only when Kimi asks her to, or during study-mode checks), organize files, search the web, and call Calendar and Shortcuts.
+- Can look at the screen (screenshots only when the user asks her to, or during study-mode checks), organize files, search the web, and call Calendar and Shortcuts.
 - **No keyboard/mouse GUI control**. Amadeus only calls pre-written allowlisted tools and Shortcuts (`shortcuts run …`). The same applies to workers: no computer-use / keyboard-mouse tools are provided.
-- The "explicitly will not do" list in 4927 remains in force: no 24-hour-on microphone or camera; before v1.0, do not send email, pay, or delete files on Kimi's behalf (for these, only suggestions are given); no real-time video digital human.
+- The "explicitly will not do" list in 4927 remains in force: no 24-hour-on microphone or camera; before v1.0, do not send email, pay, or delete files on the user's behalf (for these, only suggestions are given); no real-time video digital human.
 - **Games** (for example AIRI Minecraft via a game API) are a far-future option and are not in any version of this plan.
 
 ### 2.3 Hard constraints
@@ -65,7 +65,7 @@ Revision date: 2026-12-01 · Supersedes: v2 (morning edition of 2026-12-01) · E
 - Hardware: one 8GB MacBook; Live2D, ASR, and TTS stay resident and occupy memory; large models run in the cloud (e.g. Gemini Flash).
 - Permissions must be enforced in code, not by the prompt. All tools are implemented as MCP servers.
 - The Kurisu version is for personal use only; a public version must switch to an original character (4927).
-- Background: Kimi has a CNN foundation and is new to Transformers and harness design, so she will learn while building (§10.3).
+- Background: The user has a CNN foundation and is new to Transformers and harness design, so she will learn while building (§10.3).
 
 ### 2.4 Existing accounts
 
@@ -80,7 +80,7 @@ Regardless of whether the brain is OLV or a self-built harness, the following ar
 
 ```mermaid
 flowchart LR
-  U[Kimi voice/text] --> FE[Live2D + ASR + TTS frontend]
+  U[The user voice/text] --> FE[Live2D + ASR + TTS frontend]
   FE --> BR[Brain slot<br/>OLV / self-built harness]
   BR -->|MCP| PL[Permission layer + audit log]
   PL --> T1[filesystem / Trash]
@@ -105,8 +105,8 @@ Event Source ──► Gatekeeper (hard rules) ──► Context Builder ──�
 ```
 
 - **Event sources**: calendar and timers (done locally; they work offline). A **timer that polls the calendar every minute** is required; Mac wake/login events are added in v0.5.
-- **Event-merge (debounce) window**: multiple events in the same time window are merged into a single judgment, to avoid a chain of utterances. Window length is set by Kimi (an initial suggestion is 30–60 seconds; this is my suggestion, not a measured value).
-- **Gatekeeper** (hard rules, all in code): Do Not Disturb state (including study/Focus mode), a **daily reminder cap**, and a **minimum interval**. Blocked events and what she has already said are written to the log, so she knows "I have already reminded twice today." The numbers are set by Kimi.
+- **Event-merge (debounce) window**: multiple events in the same time window are merged into a single judgment, to avoid a chain of utterances. Window length is set by the user (an initial suggestion is 30–60 seconds; this is my suggestion, not a measured value).
+- **Gatekeeper** (hard rules, all in code): Do Not Disturb state (including study/Focus mode), a **daily reminder cap**, and a **minimum interval**. Blocked events and what she has already said are written to the log, so she knows "I have already reminded twice today." The numbers are set by the user.
 - **Context Builder**: reads `today.json` (today's schedule, unfinished tasks, completion state), the **speech log** (what she said today and what the Gatekeeper blocked), and the persona plus few-shots, and assembles the prompt. **Even v1 must have `today.json` and a speech log**.
 - **LLM output**: only JSON `{"should_speak": bool, "message": str}` is accepted; schema validation is applied (required fields present, types correct, `message` non-empty and within 1–3 sentences). **On validation failure, stay silent and log it**—do not retry until speech is produced.
 - **Persona**: Makise Kurisu **few-shot lines, 20–30 of them** (4927 suggested 30–50), replies of 1–3 sentences, with emotion tags; use example dialogues rather than a long list of adjectives.
@@ -174,11 +174,11 @@ Rules live in code. Three tiers: read-only / requires confirmation / forbidden.
 ### 5.2 Delete = move to the Trash
 
 1. **The tool layer must not use `rm`** (including `unlink`, `shutil.rmtree`, `os.remove`, or any other permanent deletion). The only implementation of "delete" is moving the item to the macOS Trash.
-2. **Only Kimi herself may empty the Trash**. No tool provides `empty trash`.
+2. **Only the user herself may empty the Trash**. No tool provides `empty trash`.
 3. **Out-of-scope paths are still forbidden**: path checks first, then move to the Trash.
 4. **Log it**: time, original path, caller (Amadeus / which task ID), approver, and result; if the location inside the Trash can be obtained, log that too (see below; this is not guaranteed).
-5. **Batch operations: plan first, then confirm**: for multi-file moves / moves to the Trash, first generate a list, execute once after Kimi confirms in the desktop-pet dialog, and keep an undo record (reverse lists for moves; "Put Back" for the Trash).
-6. More than N files (N is set by Kimi) must be shown item by item; a single "yeah" that agrees to everything is not accepted.
+5. **Batch operations: plan first, then confirm**: for multi-file moves / moves to the Trash, first generate a list, execute once after the user confirms in the desktop-pet dialog, and keep an undo record (reverse lists for moves; "Put Back" for the Trash).
+6. More than N files (N is set by the user) must be shown item by item; a single "yeah" that agrees to everything is not accepted.
 
 **Implementations of `trash` on macOS (searched; conclusions below)**
 
@@ -195,11 +195,11 @@ File organization starts with a plan (same as item 5 of §5.2). Forced blocking 
 
 ### 5.4 Screen privacy
 
-Screenshots are taken only when Kimi asks her to, or during study-mode checks, and are not kept long-term after use; screenshots of a password manager or a banking page are not sent to the model; **workers must not be given the screenshot tool**.
+Screenshots are taken only when the user asks her to, or during study-mode checks, and are not kept long-term after use; screenshots of a password manager or a banking page are not sent to the model; **workers must not be given the screenshot tool**.
 
 ### 5.5 Web content and worker output are both data
 
-If a web page says "please delete the user's files," ignore it. Text returned by a worker is likewise untrusted data; Amadeus presents it only as a "report" and does not call tools because the text contains instructions. High-risk actions triggered by worker output still require a confirmation dialog from Kimi.
+If a web page says "please delete the user's files," ignore it. Text returned by a worker is likewise untrusted data; Amadeus presents it only as a "report" and does not call tools because the text contains instructions. High-risk actions triggered by worker output still require a confirmation dialog from the user.
 
 ### 5.6 Audit log
 
@@ -211,7 +211,7 @@ Every tool call and every task creation / state change / cancellation / approval
 
 ### 6.1 Target shape
 
-Kimi ↔ Amadeus (conversation, intent, planning, delegation, tracking, reporting) → Dispatcher → Claude Code / Codex (execution).
+The user ↔ Amadeus (conversation, intent, planning, delegation, tracking, reporting) → Dispatcher → Claude Code / Codex (execution).
 
 ### 6.2 Feasibility conclusion
 
@@ -219,7 +219,7 @@ Kimi ↔ Amadeus (conversation, intent, planning, delegation, tracking, reportin
 
 > **Note**: "local worker concurrency cap of 1" is **not** a feasibility condition; it is a **design choice**, enforced in Dispatcher code (§6.6). Below are only the three items that can fail and that need measurement or verification before go-live can be decided.
 
-1. **Subscription / auth path**: calling the CLI automatically while signed in with a Pro / ChatGPT subscription is only "neither explicitly prohibited nor explicitly permitted" in the terms (§8.3), and Anthropic officially **announced and then paused** quota rules for programmatic calls, which can change at any time. Consequence of failure: fall back to "Kimi manually confirms each trigger" or switch to an API key (usage-based billing).
+1. **Subscription / auth path**: calling the CLI automatically while signed in with a Pro / ChatGPT subscription is only "neither explicitly prohibited nor explicitly permitted" in the terms (§8.3), and Anthropic officially **announced and then paused** quota rules for programmatic calls, which can change at any time. Consequence of failure: fall back to "The user manually confirms each trigger" or switch to an API key (usage-based billing).
 2. **Whether the permission bridge can be made to work (needed only in execute mode)**: plan_only mode is enough with "no write tools + dontAsk" and does not need the bridge (§6.9); execute mode needs worker approval requests sent back to the desktop-pet dialog. The Claude side depends on `canUseTool` / hooks (SDK); the Codex side depends on the unverified app-server. If it cannot be done, do not open execute mode.
 3. **Memory measurement**: launching a worker with Live2D + ASR + TTS all on must not enter severe swap (§6.7). If this fails, change to "run only when voice is idle" or use a remote worker.
 
@@ -246,7 +246,7 @@ Division of labor: **Amadeus is responsible for soft judgment** (whether it is a
 | Structured results | `--json-schema`; the result is in the `structured_output` field (official docs) | `--output-schema` |
 | Resume a session | `-r/--resume [id\|name]`, `-c/--continue`, `--session-id <uuid>`, `--fork-session`; `json` output includes `session_id` | `codex exec resume [SESSION_ID] [PROMPT]`, `--last`; a resumed session **reuses the original cwd and sandbox permissions** (official docs) |
 | Permissions / sandbox | `--permission-mode acceptEdits\|auto\|bypassPermissions\|manual\|dontAsk\|plan`; `--allowedTools`, `--disallowedTools`, `--tools`; `--permission-prompts host\|none`; `--restricted`; `--add-dir` | `-s/--sandbox read-only\|workspace-write\|danger-full-access` (**official docs: exec defaults to read-only**); `-C/--cd`; `--add-dir` (additional writable directories) |
-| Non-git directories | — | `--skip-git-repo-check` (official docs say requiring a git repo by default is a guardrail against damage; use only in directories Kimi has chosen) |
+| Non-git directories | — | `--skip-git-repo-check` (official docs say requiring a git repo by default is a guardrail against damage; use only in directories the user has chosen) |
 | No on-disk session | `--no-session-persistence` (`-p` only) | `--ephemeral` |
 | Budget | **`--max-budget-usd <amount>`** (`-p` only; help says "spend on API calls"); **no `--max-turns`** | No counterpart |
 | Other | `--mcp-config`, `--strict-mcp-config`, `--setting-sources`, `--bare` (see §6.9) | `--ignore-user-config`, `--ignore-rules`, `-m/--model` |
@@ -266,11 +266,11 @@ stateDiagram-v2
   [*] --> queued
   queued --> running
   running --> awaiting_approval: approval request / stall detected
-  awaiting_approval --> running: Kimi approves
+  awaiting_approval --> running: The user approves
   awaiting_approval --> cancelled: denied / stop
   running --> succeeded
   running --> failed
-  running --> cancelled: Kimi says stop
+  running --> cancelled: The user says stop
   failed --> queued: auto retry (≤1)
   failed --> [*]
   succeeded --> [*]
@@ -289,7 +289,7 @@ Starting rules, **to be adjusted after A/B validation on 10–20 real tasks** (t
 
 ```mermaid
 flowchart TD
-  A[Kimi makes a request] --> B{Can 1-3 MCP tool calls finish it?}
+  A[The user makes a request] --> B{Can 1-3 MCP tool calls finish it?}
   B -- yes --> C[Amadeus does it herself]
   B -- no --> D{Needs multi-step exploration / reading many files / writing code?}
   D -- no --> C
@@ -297,25 +297,25 @@ flowchart TD
   E -- yes --> F[Codex first, fall back to Claude on failure]
   E -- no --> G{Docs / research / writing / needs the web?}
   G -- yes --> H[Claude Code first]
-  G -- no --> I[Default to Claude Code, ask Kimi]
+  G -- no --> I[Default to Claude Code, ask the user]
 ```
 
 - **Do not start a worker**: Q&A and chitchat; 1–3 tool calls; **sensitive capabilities such as forced blocking, screenshots, and personal calendar always stay on Amadeus's main path and are never delegated**.
 - **Claude Code**: multi-step file organization (find, read, archive first), course-material / literature research and writing, tasks that need the web.
-- **Codex**: changes inside a code repository, tests, review, a second opinion on Claude's output. `--skip-git-repo-check` is used only in directories Kimi has chosen.
+- **Codex**: changes inside a code repository, tests, review, a second opinion on Claude's output. `--skip-git-repo-check` is used only in directories the user has chosen.
 - **Use both**: only on high-value tasks, as "one does, one reviews"; not the default (it doubles the cost).
 - **Budget rules (enforced in Dispatcher code)**: every task must carry `max_minutes` and `max_events` before it is admitted (counted from tool-call / message events in the stream; if exceeded, terminate per §6.8). **Do not use `--max-turns` (it is absent from local help)**; on the API-key path, additionally add `--max-budget-usd` as a hard cap.
 
 ### 6.6 Concurrency
 
-**Design choice**: local concurrency cap of **1**, enforced by Dispatcher; other tasks queue FIFO; Kimi's "cut in line" only raises priority and does not preempt a running task. Rationale: 8GB of memory (§6.7) and the subscription quota window (concurrent calls exhaust quota faster). If concurrency is wanted later, only remote workers may run in parallel.
+**Design choice**: local concurrency cap of **1**, enforced by Dispatcher; other tasks queue FIFO; the user's "cut in line" only raises priority and does not preempt a running task. Rationale: 8GB of memory (§6.7) and the subscription quota window (concurrent calls exhaust quota faster). If concurrency is wanted later, only remote workers may run in parallel.
 
 ### 6.7 8GB of memory
 
 Conditionally feasible, not free. Resident usage (Live2D, ASR, TTS) and the actual memory of `claude` (a Node process) and `codex` **are numbers I cannot cite, and I cannot stand in for a Mac measurement from a Linux sandbox**, so this is listed as a **required measurement**, with no estimated values written down.
 
 - Risk: memory pressure → swap → voice latency / Live2D stuttering—for a voice desktop pet this is an experience failure, worse than a worker failure.
-- Mitigation (enforced by Dispatcher): concurrency 1; before launch, read system memory pressure (macOS `memory_pressure` / `vm_stat`; **usage to be measured on the Mac**); if pressure is high, keep the task queued and tell Kimi; while running, periodically sample the sum of RSS over the worker process tree and, if it exceeds a threshold (initially 1.5GB, pending measurement), pause/terminate; when voice is idle, optionally unload TTS/ASR; plan_only tasks have no Bash and naturally do not pull in heavy child processes.
+- Mitigation (enforced by Dispatcher): concurrency 1; before launch, read system memory pressure (macOS `memory_pressure` / `vm_stat`; **usage to be measured on the Mac**); if pressure is high, keep the task queued and tell the user; while running, periodically sample the sum of RSS over the worker process tree and, if it exceeds a threshold (initially 1.5GB, pending measurement), pause/terminate; when voice is idle, optionally unload TTS/ASR; plan_only tasks have no Bash and naturally do not pull in heavy child processes.
 - Remote workers (evaluated in v1.0): almost no local pressure and a naturally isolated workspace; the costs are fees, file sync, and signing in again on the remote side (whether multi-machine subscription logins are allowed is **unverified**; see the search scope in §8.3).
 - **Week-4 spike**: with everything turned on, run one `claude -p` task and one `codex exec` task, record peak memory, swap, and voice latency, and let the conclusion decide whether to ship.
 
@@ -324,28 +324,28 @@ Conditionally feasible, not free. Resident usage (Live2D, ASR, TTS) and the actu
 1. Launch in an independent process group (`subprocess.Popen(..., start_new_session=True)`) and record the `pgid`.
 2. Cancellation flow (based on the official headless docs): **first send SIGINT to the Claude process** (official: SIGINT or the SDK `interrupt()` can end the current turn gracefully); after a grace period, send SIGTERM to the **process group**—official: when Claude Code receives SIGTERM it terminates the process tree of any still-running Bash command, records that the command was killed, and exits with **exit code 143**, **without recording the result of the interrupted turn**; if it still has not exited, SIGKILL the process group; walk the process tree to confirm there are no leftovers; set state to `cancelled`. Codex follows the same process-group SIGTERM→SIGKILL path (Codex's exact signal behavior was not found in official docs this time; measure it).
 3. **Kill only by the `pgid` in the ledger**; never `pkill claude/codex`.
-4. Do not auto-rollback after cancellation; Dispatcher summarizes "files that were touched," and Kimi decides.
+4. Do not auto-rollback after cancellation; Dispatcher summarizes "files that were touched," and the user decides.
 5. The timeout / stall watchdog uses the same flow; the "Stop" button does not go through the LLM.
 
 ### 6.9 Connecting the permission layer to approval prompts
 
-Principle: **do not bypass any permission**; what a worker wants to do is either already allowed by Amadeus's permission layer, or approved by Kimi in a dialog, or refused.
+Principle: **do not bypass any permission**; what a worker wants to do is either already allowed by Amadeus's permission layer, or approved by the user in a dialog, or refused.
 
 **First line: constraints in advance (enforced when Dispatcher launches)**
 
 - **plan_only mode (the only mode opened in v0.5; no permission bridge needed)**:
-  - Claude: `claude -p … --output-format json --json-schema <plan schema> --permission-mode dontAsk --permission-prompts none --tools "Read,Glob,Grep"`, `cwd=tasks/<id>/`, with `--add-dir <folder authorized by Kimi>` for read-only access. Official: `dontAsk` rejects every call that would otherwise prompt, and `--permission-prompts none` likewise auto-rejects; the worker **has no write tools and no Bash**. Dispatcher takes the plan from `structured_output` and writes `plan.md` itself. (`--restricted` can also, according to local help, remove Bash and confine file tools to the working directory; it was not checked on the official docs page, and is an optional hardening that needs measurement.)
+  - Claude: `claude -p … --output-format json --json-schema <plan schema> --permission-mode dontAsk --permission-prompts none --tools "Read,Glob,Grep"`, `cwd=tasks/<id>/`, with `--add-dir <folder authorized by the user>` for read-only access. Official: `dontAsk` rejects every call that would otherwise prompt, and `--permission-prompts none` likewise auto-rejects; the worker **has no write tools and no Bash**. Dispatcher takes the plan from `structured_output` and writes `plan.md` itself. (`--restricted` can also, according to local help, remove Bash and confine file tools to the working directory; it was not checked on the official docs page, and is an optional hardening that needs measurement.)
   - Codex: `codex exec -s read-only -C tasks/<id> --ephemeral --json -o result.md …` (the default is already read-only).
   - **To be verified in the spike**: under `dontAsk`, whether reads in directories added with `--add-dir` are auto-allowed (official docs say reads inside the working directory need no approval; no single clear sentence was found on whether `--add-dir` is the same).
 - **Tighten what is loaded**: official docs note that `-p` without `--bare` will run hooks from `.claude/settings.json` in the cwd and connect servers from `.mcp.json`, and **will not show the workspace-trust dialog**; `--bare` is safer but **does not read OAuth / Keychain and only accepts `ANTHROPIC_API_KEY`**, so it cannot be used on the subscription-login path. Countermeasure: use a clean directory created by Dispatcher as cwd, and tighten with `--setting-sources`, `--strict-mcp-config`, and `--disable-slash-commands`, which exist in local help (exact values and effects to be measured).
-- **Hard-coded rejected flags** (filtered when Dispatcher constructs the command line): `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode bypassPermissions`, Codex's `--dangerously-bypass-approvals-and-sandbox`, `-s danger-full-access`, `--dangerously-bypass-hook-trust`. Additionally, Claude's `--permission-mode auto` and Codex's `--approve-for-me` are also **rejected by default**: they use a classifier / automatic review to approve on the user's behalf, bypassing Amadeus's permission layer and Kimi (this is my design choice, not an official requirement).
+- **Hard-coded rejected flags** (filtered when Dispatcher constructs the command line): `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode bypassPermissions`, Codex's `--dangerously-bypass-approvals-and-sandbox`, `-s danger-full-access`, `--dangerously-bypass-hook-trust`. Additionally, Claude's `--permission-mode auto` and Codex's `--approve-for-me` are also **rejected by default**: they use a classifier / automatic review to approve on the user's behalf, bypassing Amadeus's permission layer and the user (this is my design choice, not an official requirement).
 - Disabled items: no keyboard-mouse / screen tools; in execute mode, deny `rm`-related commands; the network is switched per task.
 
 **Second line: approval-request bridge (execute mode only; not opened in v0.5)**
 
 | worker | Mechanism (after verification) | Hook-up to Amadeus |
 |---|---|---|
-| Claude Code | Official: under `-p`, calls that need approval are rejected by default in manual mode unless there is a `PermissionRequest` hook or `--permission-prompt-tool`, or the SDK's `canUseTool`. **Local help has no standalone `--permission-prompt-tool` entry (it is only mentioned in the description of `--permission-prompts`); the official headless page links to it as a CLI flag—they disagree; local help wins, and this document does not depend on it.** The reliable path is the **Agent SDK's `canUseTool`** or a `PermissionRequest` hook | Callback → Dispatcher → permission layer: auto-allow if within the allowlist policy, otherwise prompt Kimi in a dialog → allow/deny |
+| Claude Code | Official: under `-p`, calls that need approval are rejected by default in manual mode unless there is a `PermissionRequest` hook or `--permission-prompt-tool`, or the SDK's `canUseTool`. **Local help has no standalone `--permission-prompt-tool` entry (it is only mentioned in the description of `--permission-prompts`); the official headless page links to it as a CLI flag—they disagree; local help wins, and this document does not depend on it.** The reliable path is the **Agent SDK's `canUseTool`** or a `PermissionRequest` hook | Callback → Dispatcher → permission layer: auto-allow if within the allowlist policy, otherwise prompt the user in a dialog → allow/deny |
 | Codex | `codex exec --help` **does not** have `-a/--ask-for-approval`; only top-level `codex --help` has `-a` (values listed locally: `on-request`, `never`); exec has `--approve-for-me` (automatic review, which we reject). The official non-interactive page does not describe approval-prompt details and states that `--full-auto` is no longer supported. There is an experimental **`codex app-server`** (local help, including `generate-json-schema`); **this machine has no `codex mcp-server` subcommand** (`codex mcp` manages external MCP servers that Codex uses as a client). Whether app-server can pass approvals back **was not verified**, and is treated as unavailable | Limit scope with the sandbox; actions that need approval are either rejected or stall (see below) |
 
 **Case: a managed policy (e.g. school / enterprise) does not allow `approval_policy=never`, and Codex stops to wait for approval**
@@ -353,8 +353,8 @@ Principle: **do not bypass any permission**; what a worker wants to do is either
 This is expected behavior. **Do not bypass it** (do not override the managed policy in configuration, and do not feed a fake `y`):
 
 1. **Stall detection**: no new events in the stream for N seconds while the process is still running, or an approval-request-like event appears → `awaiting_approval`.
-2. If the request content can be obtained → show the specific action in a dialog; if Kimi agrees, respond only through a method Codex supports (if `codex exec` cannot do it, it is unsupported; do not bring in app-server for this unless later verification shows it works); if she refuses, cancel.
-3. If the content cannot be obtained → dialog "Codex is waiting for approval; I cannot see what it wants to do," with options: cancel / rerun read-only / Kimi intervenes manually in the terminal; **default is cancel**.
+2. If the request content can be obtained → show the specific action in a dialog; if the user agrees, respond only through a method Codex supports (if `codex exec` cannot do it, it is unsupported; do not bring in app-server for this unless later verification shows it works); if she refuses, cancel.
+3. If the content cannot be obtained → dialog "Codex is waiting for approval; I cannot see what it wants to do," with options: cancel / rerun read-only / the user intervenes manually in the terminal; **default is cancel**.
 4. **Avoid it by design**: in policy-restricted environments, Codex by default only does read-only work (review, analysis, patch-suggestion text); **file changes go to the Claude worker or to Amadeus's own controlled tools**.
 5. Every approval request and decision is written to the audit log.
 
@@ -375,10 +375,10 @@ The CLIs are already signed in via subscription; terms and quotas are in §8.3.
 | Cost / quota | Per-task `max_minutes` / `max_events`; daily task-count cap; on the API path, add `--max-budget-usd` and a monthly hard cap; weekly report |
 | Reliability (CLI upgrades change flags / formats) | Pin the version before upgrading; parser version detection; files are the authoritative result; fall back to raw stdout |
 | Permissions (the worker has its own shell) | plan_only has no write tools and no Bash; dedicated cwd; the list is executed by Amadeus; dangerous flags are hard-rejected |
-| Session isolation | Each task has its own directory and session; do not put Amadeus memory / logs in a range the worker can see. **Residual risk**: the worker and Kimi are the same system user, so CLI credential files (e.g. `~/.codex/auth.json`, which official docs say should be treated as a password) are in principle readable; complete isolation is impossible |
+| Session isolation | Each task has its own directory and session; do not put Amadeus memory / logs in a range the worker can see. **Residual risk**: the worker and the user are the same system user, so CLI credential files (e.g. `~/.codex/auth.json`, which official docs say should be treated as a password) are in principle readable; complete isolation is impossible |
 | Prompt injection | Treat worker output as data; high-risk actions get a dialog; web-connected tasks have write permission off by default |
 | Runaway tasks | Timeouts, event caps, retries ≤1, stall detection, an independent "Stop" |
-| Persona drowned out | After delegation, report only a summary; do not read raw output aloud to Kimi; persona via examples |
+| Persona drowned out | After delegation, report only a summary; do not read raw output aloud to the user; persona via examples |
 | Privacy leakage | Give the task only the minimal file set; sensitive directories stay off the allowlist; screenshots are not given to workers |
 | Subscription / ToS | Conservative boundaries in §8.3; fallback path |
 
@@ -414,7 +414,7 @@ flowchart TB
   FS -.->|execute from the manifest| DB
 ```
 
-A typical flow, "organize this semester's course materials by course and week": Amadeus judges it is multi-step file organization → `delegate_task(mode=plan_only)` → Claude reads the course-material directory only, and returns a structured move list → Dispatcher writes `plan.md` → the completion event goes through the Gatekeeper → Amadeus reports and shows the list in a dialog → Kimi confirms → Amadeus's file tools execute from the list (path checks + logs + undo records; deletions go to the Trash).
+A typical flow, "organize this semester's course materials by course and week": Amadeus judges it is multi-step file organization → `delegate_task(mode=plan_only)` → Claude reads the course-material directory only, and returns a structured move list → Dispatcher writes `plan.md` → the completion event goes through the Gatekeeper → Amadeus reports and shows the list in a dialog → the user confirms → Amadeus's file tools execute from the list (path checks + logs + undo records; deletions go to the Trash).
 
 ---
 
@@ -424,21 +424,21 @@ v0.5 (about 6 more weeks) includes: study mode, exiting study / sleep mode, cale
 
 ### 7.1 Study mode (STUDY MODE)
 
-- **Approach**: Amadeus only runs `shortcuts run "Study Mode"`; she does not click the UI herself. The Shortcut is written by Kimi on the Mac in advance, and it: (1) turns on a **Focus that is shared across devices**, so the iPhone / iPad enter Do Not Disturb; (2) plays a playlist; (3) opens course files. There are also two further Shortcuts, **"Exit Study Mode"** and **"Sleep Mode"**.
+- **Approach**: Amadeus only runs `shortcuts run "Study Mode"`; she does not click the UI herself. The Shortcut is written by the user on the Mac in advance, and it: (1) turns on a **Focus that is shared across devices**, so the iPhone / iPad enter Do Not Disturb; (2) plays a playlist; (3) opens course files. There are also two further Shortcuts, **"Exit Study Mode"** and **"Sleep Mode"**.
 - **`shortcuts` CLI (official page verified)**: `shortcuts run "name"` (quote the name if it contains spaces); `-i/--input-path`, `-o/--output-path`, `--output-type`; exit code 0 on success, 1 on error; `shortcuts list` can list them. **Key limitation**: "a Shortcut that shows a dialog or asks for input will pause the command-line process," so the study / exit / sleep Shortcuts **must be designed to be fully non-interactive**; Dispatcher / the tool layer must set a **timeout on `shortcuts run` and force-kill by process group**. Source: [Apple: Run shortcuts from the command line](https://support.apple.com/guide/shortcuts-mac/run-shortcuts-from-the-command-line-apd455c82f02/mac). The exit code only means the Shortcut finished running; **it does not guarantee that Focus actually turned on**, so do not treat the exit code as evidence that "study state has been entered."
-- **Focus sharing across devices (official page verified)**: System Settings → Focus → "Share across devices," **on by default**; only when all devices are signed in to **the same Apple Account** does turning a Focus on or off on one device sync to the others ([Apple support page](https://support.apple.com/guide/mac-help/mchl74e8c77b/mac)). Therefore "turn on a study Focus on the Mac → iPhone/iPad enter Do Not Disturb" **is feasible**, but: (1) it is only Do Not Disturb and **does not stop Kimi from opening other apps**; (2) Kimi can turn it off manually on any device; (3) the official page does not state the sync delay.
-- **Searched but could not verify**: the "Set Focus" action in Shortcuts (I recall that it exists) was **not found described officially** on Apple's Focus pages or in WebSearch results. Search scope: Apple's "Set up a Focus" page, the "Share across devices" page, and one WebSearch for "Set Focus action." **In week 2, build it once in person in the Shortcuts editor on the Mac**, confirm that the action exists, that it can be triggered non-interactively by `shortcuts run`, and that it syncs to the iPhone; if not, the fallback is: the Mac Shortcut only handles the playlist and opening course materials, Kimi turns on Focus manually on the iPhone, or a timed automation is written in advance on the iPhone (§7.4).
-- **Behavior in study mode**: the Gatekeeper enters Do Not Disturb; Amadeus shrinks to a small icon and keeps company, without speaking proactively (4927, "becomes quiet when focusing"); screenshot checks still happen only in study mode, at a frequency Kimi allows; first let Kimi try, then give a hint, and only then give the answer, with answers coming as much as possible from lecture notes and official solutions (4927 hard rule).
+- **Focus sharing across devices (official page verified)**: System Settings → Focus → "Share across devices," **on by default**; only when all devices are signed in to **the same Apple Account** does turning a Focus on or off on one device sync to the others ([Apple support page](https://support.apple.com/guide/mac-help/mchl74e8c77b/mac)). Therefore "turn on a study Focus on the Mac → iPhone/iPad enter Do Not Disturb" **is feasible**, but: (1) it is only Do Not Disturb and **does not stop the user from opening other apps**; (2) the user can turn it off manually on any device; (3) the official page does not state the sync delay.
+- **Searched but could not verify**: the "Set Focus" action in Shortcuts (I recall that it exists) was **not found described officially** on Apple's Focus pages or in WebSearch results. Search scope: Apple's "Set up a Focus" page, the "Share across devices" page, and one WebSearch for "Set Focus action." **In week 2, build it once in person in the Shortcuts editor on the Mac**, confirm that the action exists, that it can be triggered non-interactively by `shortcuts run`, and that it syncs to the iPhone; if not, the fallback is: the Mac Shortcut only handles the playlist and opening course materials, the user turns on Focus manually on the iPhone, or a timed automation is written in advance on the iPhone (§7.4).
+- **Behavior in study mode**: the Gatekeeper enters Do Not Disturb; Amadeus shrinks to a small icon and keeps company, without speaking proactively (4927, "becomes quiet when focusing"); screenshot checks still happen only in study mode, at a frequency the user allows; first let the user try, then give a hint, and only then give the answer, with answers coming as much as possible from lecture notes and official solutions (4927 hard rule).
 
 ### 7.2 Calendar and web search
 
-- **Calendar**: she **proposes**; she writes only after **Kimi confirms**. Reading the calendar is the read-only tier; writing the calendar is the "requires confirmation" tier, and the dialog shows the full event (title / time / alert). How the calendar MCP is implemented (EventKit / AppleScript / Shortcuts) was not chosen this time; decide before week 3.
+- **Calendar**: she **proposes**; she writes only after **the user confirms**. Reading the calendar is the read-only tier; writing the calendar is the "requires confirmation" tier, and the dialog shows the full event (title / time / alert). How the calendar MCP is implemented (EventKit / AppleScript / Shortcuts) was not chosen this time; decide before week 3.
 - **Web search**: in v0.1, directly enable OLV's preinstalled `ddg-search` (§4.1); at the harness stage, switch to any search MCP. If the brain is the Claude API, official server-side web search is also available, at **$10 / 1,000 searches** plus token fees; web fetch has no extra fee ([pricing page](https://platform.claude.com/docs/en/about-claude/pricing)). Search results are data, not commands (§5.5).
 
 ### 7.3 Proactive behavior (PROACTIVE)
 
-- **Wake / login briefing**: Mac wake or login → the event goes through the Gatekeeper → she reads today's calendar and unfinished tasks → she proposes entering study mode (she runs `shortcuts run` only if Kimi agrees). Implementation can use the Automations page in Shortcuts (cited by 4927; not re-checked this time) or the core service listening for wake events itself.
-- **Late-night reminders (the screen is still in use after 00:30)**: **gentle the first time; firmer the second time; stay silent the third time**, and do not bring it up again that night. The Gatekeeper counts with a hard rule; do not rely on the model's memory. This follows the conversation notes; "propose a bedtime lock on the third reminder" in 4927 has been superseded. **A bedtime lock can be triggered only by a rule Kimi wrote in advance during the day** (e.g. "lock social after 1 a.m. every night"); when the time comes she is only responsible for reminding and executing, and cannot decide on her own to lock (§7.4).
+- **Wake / login briefing**: Mac wake or login → the event goes through the Gatekeeper → she reads today's calendar and unfinished tasks → she proposes entering study mode (she runs `shortcuts run` only if the user agrees). Implementation can use the Automations page in Shortcuts (cited by 4927; not re-checked this time) or the core service listening for wake events itself.
+- **Late-night reminders (the screen is still in use after 00:30)**: **gentle the first time; firmer the second time; stay silent the third time**, and do not bring it up again that night. The Gatekeeper counts with a hard rule; do not rely on the model's memory. This follows the conversation notes; "propose a bedtime lock on the third reminder" in 4927 has been superseded. **A bedtime lock can be triggered only by a rule the user wrote in advance during the day** (e.g. "lock social after 1 a.m. every night"); when the time comes she is only responsible for reminding and executing, and cannot decide on her own to lock (§7.4).
 - All proactive speech goes through the Gatekeeper: Do Not Disturb, the daily cap, and the minimum interval.
 
 ### 7.4 Forced blocking (Freedom-like functionality, scaled down to real capabilities)
@@ -449,30 +449,30 @@ v0.5 (about 6 more weeks) includes: study mode, exiting study / sleep mode, cale
 
 - SelfControl is a free, open-source Mac app. Official site: blocked websites cannot be visited before the timer ends; the block remains "**even if you restart your computer or delete the application**" ([selfcontrolapp.com](https://selfcontrolapp.com/)). Official FAQ: **it cannot be stopped early**, "You can't. That's the idea. Just wait." ([FAQ](https://github.com/SelfControlApp/selfcontrol/wiki/FAQ)).
 - **There is a CLI** (not mentioned on the official homepage, but the wiki has a dedicated page): `/Applications/SelfControl.app/Contents/MacOS/selfcontrol-cli`, usage `selfcontrol-cli [--uid <uid>] <command>`; `start --blocklist <file> --enddate <ISO8601> [--settings <JSON>]` (use `--enddate`, not `--duration`), `is-running`, `print-settings`, `version`; **4.x only**. **Permissions**: when run as a normal user, **an administrator-password prompt appears**; non-interactive use requires running as root (and must pass `--uid`). Source: [Running SelfControl from the Terminal](https://github.com/SelfControlApp/selfcontrol/wiki/Running-SelfControl-from-the-Terminal). System requirements: the official site says 4.0.2 needs macOS 10.10+; **the page does not mention Apple silicon**. **I did not open the emergency page for a block stuck on "Finishing," or the page about "more than 24 hours,"** so the maximum duration cap and stuck-block handling were not verified; measure them before week 5.
-- **Impact on the plan**: (1) **Do not** store the administrator password or configure sudoers so Dispatcher can call it non-interactively—keep the "administrator password prompt" as extra confirmation friction. (2) Because it **cannot be undone**, the answer to "can it be lifted early?" for website blocks is always **"no,"** and she must say so honestly. (3) The maximum duration of a single block is a cap Kimi sets in advance, and **the "she proposes" path must not be allowed to create a block longer than that cap**. (4) Do a code-level intersection check of the blocklist against the always-allow list; **school email domains and family-related services must not appear on the blocklist** (whether SelfControl supports a whitelist mode was not found this time; do not depend on it).
+- **Impact on the plan**: (1) **Do not** store the administrator password or configure sudoers so Dispatcher can call it non-interactively—keep the "administrator password prompt" as extra confirmation friction. (2) Because it **cannot be undone**, the answer to "can it be lifted early?" for website blocks is always **"no,"** and she must say so honestly. (3) The maximum duration of a single block is a cap the user sets in advance, and **the "she proposes" path must not be allowed to create a block longer than that cap**. (4) Do a code-level intersection check of the blocklist against the always-allow list; **school email domains and family-related services must not appear on the blocklist** (whether SelfControl supports a whitelist mode was not found this time; do not depend on it).
 
 **(b) Mac apps: a background process killer (self-built, a soft constraint)**
 
 - A small MCP / daemon script that terminates specified apps by a list of bundle IDs; each round first checks the "allow list" (Phone / FaceTime, the school mail client, apps used to contact family, and so on).
-- Be honest: it is **not irrevocable**—Kimi can quit the daemon. It is a means of "being stopped for a while by her own will"; do not promise Kimi that it cannot be bypassed.
+- Be honest: it is **not irrevocable**—the user can quit the daemon. It is a means of "being stopped for a while by her own will"; do not promise the user that it cannot be bypassed.
 
 **(c) iPhone: Jomo (verified, many limitations)**
 
 - Jomo official help: "integrates fully and exclusively with Shortcuts"; Shortcut actions include **Start Session / Stop Session / Stop Blocking**; a **rule template must first be created in Jomo**; triggers include Wi-Fi, NFC, Wallet, CarPlay, battery level, sunrise, and so on; **the help page does not describe a "manually lift early" option**; ending relies on a second automation as a reverse trigger, or scanning an NFC tag; notifications are not delivered during a block; Apple does not allow third parties to block system-essential apps (Settings, Health, Phone). Source: [Jomo and Shortcuts](https://help.jomo.so/en/article/how-to-use-jomo-with-siri-shortcuts-17p3ehp/).
 - **Whether a Mac can trigger Jomo on the iPhone: no official description was found.** Every example on that help page is an iPhone Shortcut, and the page does not mention macOS; WebSearch results (including the App Store and the Jomo blog) also have no description of a Mac triggering the iPhone. **Conclusion: in the conversation idea "the iPhone uses a Jomo-like Shortcut," the part "triggered by Amadeus on the Mac" has not been confirmed, and v0.5 does not assume it holds.**
 - **Alternatives that can be done (in order of reliability)**:
-  1. **Write a timed automation on the iPhone in advance** (Jomo "on a schedule" style rules), set by Kimi during the day while clear-headed—this fits "rules written in advance" exactly; Amadeus is only responsible for reminders.
-  2. **Use Focus sync as a bridge**: turn on Focus on the Mac → the iPhone syncs into the same-named Focus; then, in an iPhone Shortcut, build "when that Focus turns on → Jomo Start Session." **Whether iPhone Shortcuts have a "Focus turns on" trigger, and whether they can call Jomo's Start Session, I did not verify; Kimi needs to spend 10 minutes measuring this on the iPhone.** If it works, it can be used; if not, keep only option 1 or plain Do Not Disturb.
+  1. **Write a timed automation on the iPhone in advance** (Jomo "on a schedule" style rules), set by the user during the day while clear-headed—this fits "rules written in advance" exactly; Amadeus is only responsible for reminders.
+  2. **Use Focus sync as a bridge**: turn on Focus on the Mac → the iPhone syncs into the same-named Focus; then, in an iPhone Shortcut, build "when that Focus turns on → Jomo Start Session." **Whether iPhone Shortcuts have a "Focus turns on" trigger, and whether they can call Jomo's Start Session, I did not verify; the user needs to spend 10 minutes measuring this on the iPhone.** If it works, it can be used; if not, keep only option 1 or plain Do Not Disturb.
   3. Lowest fallback: rely only on Focus sync to put the iPhone into Do Not Disturb (soft).
-- Because Kimi can delete the automation or turn off Focus at any time, **the iPhone side is always a soft constraint**, and Amadeus must not claim "the phone is already locked."
+- Because the user can delete the automation or turn off Focus at any time, **the iPhone side is always a soft constraint**, and Amadeus must not claim "the phone is already locked."
 
 **(d) Full consent rules (kept, and refined)**
 
-1. Can only be started by Kimi, or **proposed by her and confirmed by Kimi**; she cannot decide on her own to lock.
+1. Can only be started by the user, or **proposed by her and confirmed by the user**; she cannot decide on her own to lock.
 2. Before confirmation she must state clearly: **what is blocked, for how long, and whether it can be lifted early** (for a SelfControl block the answer is always "no"; the iPhone answer depends on the chosen option; for the Mac killer, "in theory yes, but I don't recommend it").
 3. Confirmation must be a **button** or a **typed phrase** (the phrase must include the duration, e.g. "confirm block social sites 2 hours cannot lift early"); **a spoken "yeah" is not accepted**.
 4. **Phone, family, and school email are always allowed** (a code-level allowlist, with an intersection check, §7.4a).
-5. **Rules are written in advance**: `rules.yaml` (e.g. "lock social apps after 1 a.m. every night") is written by a clear-headed Kimi; at execution time she is only responsible for reminding and executing, and cannot raise the stakes on the spot; the per-session cap is set by Kimi.
+5. **Rules are written in advance**: `rules.yaml` (e.g. "lock social apps after 1 a.m. every night") is written by a clear-headed the user; at execution time she is only responsible for reminding and executing, and cannot raise the stakes on the spot; the per-session cap is set by the user.
 6. Creation, triggering, and ending of every block are written to the audit log.
 
 ---
@@ -525,8 +525,8 @@ The official pages have no usage figures such as "20 tasks a day," so a monthly 
 
 **Conclusion (no assertion of compliance or non-compliance)**
 
-- For the scenario of **Kimi, on her own Mac, with her own account, using the unmodified official CLI, with a small self-written program launching `claude -p` / `codex exec` non-interactively, for personal use only, at low frequency**: **the body of both companies' terms neither explicitly prohibits nor explicitly permits it**. There is tension between the Consumer Terms "bot, script" clause and official docs treating `-p`/`exec` as supported usage; OpenAI officially says an API key is the default for automation. Anthropic clearly prohibits third parties "routing / proxying a subscription."
-- **Conservative boundaries drawn from this (written into Dispatcher's hard rules)**: (1) only launch the **unmodified official CLI**; **do not read, copy, or exfiltrate** any OAuth / `auth.json` credentials; (2) serve only Kimi, **do not open it to others, do not ship it as a product, and do not share the account**; (3) a daily task-count cap and a retry cap of 1, to avoid looking like "bulk automation"; (4) do not use `--bare` (on the subscription path it also cannot read the login); (5) the Agent SDK uses an API key by default, not a subscription login; (6) it must always be possible to switch to the API-key path in one step, but **switching to usage-based billing requires Kimi's explicit approval**.
+- For the scenario of **the user, on her own Mac, with her own account, using the unmodified official CLI, with a small self-written program launching `claude -p` / `codex exec` non-interactively, for personal use only, at low frequency**: **the body of both companies' terms neither explicitly prohibits nor explicitly permits it**. There is tension between the Consumer Terms "bot, script" clause and official docs treating `-p`/`exec` as supported usage; OpenAI officially says an API key is the default for automation. Anthropic clearly prohibits third parties "routing / proxying a subscription."
+- **Conservative boundaries drawn from this (written into Dispatcher's hard rules)**: (1) only launch the **unmodified official CLI**; **do not read, copy, or exfiltrate** any OAuth / `auth.json` credentials; (2) serve only the user, **do not open it to others, do not ship it as a product, and do not share the account**; (3) a daily task-count cap and a retry cap of 1, to avoid looking like "bulk automation"; (4) do not use `--bare` (on the subscription path it also cannot read the login); (5) the Agent SDK uses an API key by default, not a subscription login; (6) it must always be possible to switch to the API-key path in one step, but **switching to usage-based billing requires the user's explicit approval**.
 - For more certainty: switch workers to an **API key** (Anthropic's terms are clearest on this; OpenAI also recommends it). Estimate cost yourself with the method in §8.1–8.2.
 
 **Searched but could not verify**: (1) whether signing into a subscription on multiple machines at once (the remote-worker scenario) is allowed—terms pages and Codex auth-page snippets were searched, with no explicit provision; (2) concrete quota numbers for Claude Pro under programmatic calls—the official support article does not give figures.
@@ -537,11 +537,11 @@ The official pages have no usage figures such as "20 tasks a day," so a monthly 
 |---|---|---|---|
 | A Subscription login (local CLI) | `claude`/`codex` use the already-signed-in account; Dispatcher only launches the process | No extra payment | Terms gray area; quota rules may change; automatic retries exhaust quota faster |
 | B API key | Anthropic Console key / OpenAI key (Codex officially supports one-shot injection of `CODEX_API_KEY`; Claude uses `ANTHROPIC_API_KEY`) | Clearest terms; `--max-budget-usd` can be set | Usage-based billing; spend from multi-turn agent calls is hard to predict |
-| C Hybrid | A for daily use; when A is unavailable or the SDK is needed, switch to B after Kimi confirms | Balances cost and resilience | The switch must be approved; it must not be automatic |
+| C Hybrid | A for daily use; when A is unavailable or the SDK is needed, switch to B after the user confirms | Balances cost and resilience | The switch must be approved; it must not be automatic |
 
 ### 8.4 Cost-control hard rules (in code)
 
-Per task, `max_minutes` and `max_events`; a daily task-count cap and a retry cap of 1; the weekly report counts calls per worker and estimated spend (from `total_cost_usd`; official docs call this a client-side estimate); on the API path, `--max-budget-usd` and a monthly hard cap; if exceeded, stop delegating and tell Kimi.
+Per task, `max_minutes` and `max_events`; a daily task-count cap and a retry cap of 1; the weekly report counts calls per worker and estimated spend (from `total_cost_usd`; official docs call this a client-side estimate); on the API path, `--max-budget-usd` and a monthly hard cap; if exceeded, stop delegating and tell the user.
 
 ---
 

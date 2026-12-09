@@ -174,7 +174,7 @@ def test_remember_forget_recall_via_context(tmp_path, store, clock):
     again = f.context({"text": "remember that my tutorial is on Thursdays", "turn_id": "t1"})  # same turn: once
     assert again["note"] == r["note"] and store.read("profile.md").lines == ["[stated] my tutorial is on Thursdays"]
     rec = f.context({"text": "what do you remember about my tutorial?", "turn_id": "t2"})
-    assert "Answer from these notes only" in rec["note"] and "my tutorial is on Thursdays" in rec["note"]
+    assert "Answer from these notes only" not in rec["note"] and "my tutorial is on Thursdays" in rec["note"]
     fg = f.context({"text": "forget my tutorial", "turn_id": "t3"})
     assert "These notes were deleted" in fg["note"] and "my tutorial is on Thursdays" in fg["note"]
     assert store.read("profile.md").lines == []
@@ -182,6 +182,24 @@ def test_remember_forget_recall_via_context(tmp_path, store, clock):
     assert "Nothing stored matched" in none["note"]
     types = [a["type"] for a in audit(tmp_path)]
     assert types == ["memory_write", "memory_forget"]
+
+
+def test_recall_never_says_nothing_stored(tmp_path, store, clock):
+    store.add_line("plans.md", "[stated] Thursday 2026-12-10 dentist at 9")
+    store.add_line("plans.md", "[stated] Friday 2026-12-11 lab report due")
+    f = flow(tmp_path, store, clock)
+    for q in ("what I have to do tomorrow", "my week events"):
+        r = f.context({"text": f"what do you remember about {q}?", "turn_id": q})
+        assert r["command"] == "recall"
+        assert "Nothing is stored" not in r["note"] and "Say so honestly" not in r["note"]
+        assert "Answer from these notes only" not in r["note"]
+        assert "Thursday 2026-12-10 dentist at 9" in r["text"] and "lab report due" in r["text"]
+
+
+def test_recall_empty_memory_injects_no_hardcoded_nothing(tmp_path, store, clock):
+    f = flow(tmp_path, store, clock)
+    r = f.context({"text": "what do you remember about my week events?", "turn_id": "e"})
+    assert "Nothing is stored" not in r["note"] and "Say so honestly" not in r["note"]
 
 
 def test_explicit_remember_refuses_secrets(tmp_path, store, clock):
@@ -452,7 +470,7 @@ def test_prefilter_skips_chatter(text):
 @pytest.mark.parametrize("text", [
     "my exam is on Friday", "I have a tutorial tomorrow at 3", "Alice is moving to London next month",
     "I'm allergic to peanuts", "we are going to Paris on Saturday", "The lab report is due 2026-12-15",
-    "Danny is a friend from school and he studies chemistry", "\u6211\u660e\u5929\u6709\u8003\u8bd5",
+    "Dan is a friend from school and he studies chemistry", "\u6211\u660e\u5929\u6709\u8003\u8bd5",
     "\u79c1\u306f\u7269\u7406\u3092\u52c9\u5f37\u3057\u3066\u3044\u307e\u3059",
 ])  # fmt: skip
 def test_worth_recording_keeps_facts_and_plans(text):
@@ -647,15 +665,15 @@ def test_long_remember_without_llm_is_split_not_dropped(tmp_path, store, clock):
 
 def test_long_remember_is_split_by_the_model(tmp_path, store, clock):
     notes = {"notes": [{"file": "people/alice.md", "line": "Alice is the user's lab partner.", "until": None},
-                       {"file": "profile.md", "line": "The user studies physics at Oxford.", "until": None},
+                       {"file": "profile.md", "line": "The user studies physics at university.", "until": None},
                        {"file": "preferences.md", "line": "The user prefers short answers.", "until": None}]}
     llm = FakeLLM(script=[json.dumps(notes)])
     f = flow(tmp_path, store, clock, llm=llm)
-    r = f.context({"text": "remember that " + "Alice is my lab partner, I study physics at Oxford, and I prefer short "
+    r = f.context({"text": "remember that " + "Alice is my lab partner, I study physics at university, and I prefer short "
                    "answers. " * 4, "turn_id": "a"})  # fmt: skip
     assert store.read("people/alice.md").lines == ["[stated] Alice is the user's lab partner."]
     assert store.read("preferences.md").lines == ["[stated] The user prefers short answers."]
-    assert 'Saved to profile.md: "The user studies physics at Oxford."' in r["note"]
+    assert 'Saved to profile.md: "The user studies physics at university."' in r["note"]
     assert "NOT saved" not in r["note"] and llm.calls[0].max_tokens > 300
 
 

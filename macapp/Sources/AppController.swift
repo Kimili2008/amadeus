@@ -243,6 +243,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
             "calendar": calendar.json(),
             "calls": call.json(),
             "locks": lock.json(),
+            "timezone": TimeZoneSetting.json(),
             "perms": ["mic": Permissions.mic, "ax": Permissions.accessibility, "cal": calendar.status],
         ]
     }
@@ -362,6 +363,8 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
             settings.lateNightCalls = flag(body, settings.lateNightCalls)
             Log.info("night: late-night calls = \(settings.lateNightCalls)")
             statePush()
+        case "tzSet": if let id = body["id"] as? String { TimeZoneSetting.set(id) }   // TIMEZONE: the core re-reads its config live
+        case "tzStep": TimeZoneSetting.step(by: (body["by"] as? NSNumber)?.intValue ?? 1)
         case "exportDiagnostics": Diagnostics.export()   // BETA-PACK
         case "permissions": showPermissions()
         case "permMic": Permissions.requestMic { [weak self] in self?.statePush() }

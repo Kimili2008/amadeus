@@ -82,7 +82,7 @@ categories:
 
 # Never blocked, checked in code before any rule is applied (spec section 2.2)
 always_allow:
-  sites: [ox.ac.uk, canvas.ox.ac.uk, outlook.office.com, office.com, microsoftonline.com, apple.com, icloud.com,
+  sites: [university, canvas.university, outlook.office.com, office.com, microsoftonline.com, apple.com, icloud.com,
           openrouter.ai, fish.audio, localhost]
   apps:  [com.apple.mobilephone, com.apple.FaceTime, com.apple.MobileSMS, com.apple.mail, com.apple.systempreferences,
           com.apple.finder, com.apple.Terminal, com.apple.ActivityMonitor, com.kimi.amadeus]

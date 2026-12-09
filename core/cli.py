@@ -284,7 +284,7 @@ def wire_study_and_search(
     """AMA-22 M1: POST /study/{enter,exit,sleep}, GET /study/status, GET /search?q=.
 
     The window shrink goes to the hub only (Amadeus.app resizes its companion window); a
-    failed shortcut is said through the raw sink (not the Gatekeeper: it answers Kimi)."""
+    failed shortcut is said through the raw sink (not the Gatekeeper: it answers the user)."""
     st = cfg.study
     names = tuple(n for n in (st.shortcuts.bundled, st.shortcuts.study, st.shortcuts.exit, st.shortcuts.sleep) if n)
     runner = ShortcutRunner(names, timeout_s=st.timeout_s, kill_grace_s=st.kill_grace_s, shortcuts_bin=st.shortcuts_bin)

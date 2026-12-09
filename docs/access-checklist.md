@@ -1,7 +1,7 @@
 # Amadeus development access checklist: permissions, accounts, logins, and keys
 
 Date: 2026-12-01 · Basis: *Amadeus Technical Implementation Plan (Revised Edition v3)* (below, v3) and `claude-chat-context.md`; cross-checked against 4927 and 5252
-Purpose: a kickoff checklist for Kimi—before and after starting work per v3, which accounts, logins, keys, and system permissions to prepare, the minimum extent of each, and how to control risk given that Claude Code on the box is running with `bypassPermissions`.
+Purpose: a kickoff checklist for the user—before and after starting work per v3, which accounts, logins, keys, and system permissions to prepare, the minimum extent of each, and how to control risk given that Claude Code on the box is running with `bypassPermissions`.
 
 > **This document contains no secret values.** Credentials on the box are recorded only as present/absent and by variable name or field name; the re-check method is in §5.
 > **Stage tags**: `now` = needed before writing code or in week 1; `v0.1` = within weeks 1–4 (including the week-4 spike); `v0.5` = weeks 5–10; `v1.0` = the semester after that.
@@ -13,9 +13,9 @@ Purpose: a kickoff checklist for Kimi—before and after starting work per v3, w
 
 ### 1.1 The box or the Mac: **both are needed; the Mac is required, the box is auxiliary**
 
-- **Kimi's 8GB MacBook is a required development and runtime venue from week 1.** In weeks 1–2, v3 calls for "getting OLV running → the Kurisu persona → Live2D → 10 minutes of voice chat," plus measuring Trash and Focus Shortcuts. These all depend on a microphone, speakers, macOS TCC permissions, `shortcuts`, and Finder, and **cannot be done on the Linux box**.
+- **the user's 8GB MacBook is a required development and runtime venue from week 1.** In weeks 1–2, v3 calls for "getting OLV running → the Kurisu persona → Live2D → 10 minutes of voice chat," plus measuring Trash and Focus Shortcuts. These all depend on a microphone, speakers, macOS TCC permissions, `shortcuts`, and Finder, and **cannot be done on the Linux box**.
 - **This Linux box is only suitable for work that is independent of the operating system**: writing and revising the plan, writing pure Python logic and unit tests, using `claude` / `codex` for plans and code review, and organizing and checking licenses of Live2D assets. The box **cannot** be used to accept any Mac-specific feature.
-- **Sync channel between the two machines**: a **private GitHub repository** is recommended (§2.A). If Kimi decides that all code will be written only on the Mac and the box is used only for documents, then GitHub becomes optional.
+- **Sync channel between the two machines**: a **private GitHub repository** is recommended (§2.A). If the user decides that all code will be written only on the Mac and the box is used only for documents, then GitHub becomes optional.
 
 | Can be done on the box alone | Must be done on the Mac |
 |---|---|
@@ -38,7 +38,7 @@ Purpose: a kickoff checklist for Kimi—before and after starting work per v3, w
 | 1 | **A cloud LLM API key** (per v3, Gemini Flash, i.e. a Google AI Studio / Gemini API key), with a quota or budget cap set | **Mac only** (filled into the OLV config) | **Required** |
 | 2 | A development environment on the Mac: Homebrew, Python (or uv), git; installing Homebrew requires entering the administrator password once | Mac | **Required** |
 | 3 | **Microphone permission** on the Mac (the system will prompt the first time OLV is run; click Allow) | Mac | **Required** |
-| 4 | **Create a private GitHub repository**, and give the box a credential that **can access only this one repository** (a deploy key preferred; a fine-grained PAT second) | Kimi's GitHub account → the box | Recommended. Required as a sync channel as soon as the box takes part in writing code |
+| 4 | **Create a private GitHub repository**, and give the box a credential that **can access only this one repository** (a deploy key preferred; a fine-grained PAT second) | the user's GitHub account → the box | Recommended. Required as a sync channel as soon as the box takes part in writing code |
 | 5 | Set a git identity on the box (`user.name`, with GitHub's noreply address as the email). This is not a secret, but it is currently unset | The box | Required (provided the box will commit code) |
 
 **Not needed at the now stage**: Anthropic / OpenAI API keys, a search key, ASR or TTS keys, Supabase, Full Disk Access, Accessibility, a classic PAT or the default broad scopes of `gh auth login`, an Apple Developer account. Reasons are in §6.
@@ -48,7 +48,7 @@ Purpose: a kickoff checklist for Kimi—before and after starting work per v3, w
 Claude Code on the box runs with `bypassPermissions` by default and is allowed WebSearch / WebFetch. Therefore: **anything placed on the box should be treated as something this Claude Code can read, can use, and might also exfiltrate if prompt-injected.** From that, four rules follow:
 
 1. **Put on the box only credentials that are narrow in scope, revocable, and low-impact if leaked**: a single-repo deploy key or fine-grained PAT, or an experiment key with a quota cap.
-2. **Never put on the box**: the Mac administrator password, the Apple Account, a full login to Kimi's primary GitHub account (the default scopes of `gh auth login`), a billing key with no cap, or any copy of Mac-side OAuth credentials.
+2. **Never put on the box**: the Mac administrator password, the Apple Account, a full login to the user's primary GitHub account (the default scopes of `gh auth login`), a billing key with no cap, or any copy of Mac-side OAuth credentials.
 3. **On the Mac**: do not run Claude Code with `bypassPermissions`. **The terminal app that runs Claude Code / Codex must not hold TCC permissions such as Screen Recording, Automation, or folder access** (concrete practice is in §2.E). Full Disk Access is never granted.
 4. **Credentials do not go in the repository**: keys in `.env` and `conf.yaml`, `env` values in `mcp_servers.json`, and `data/` (memory, logs, screenshots, the ledger) all go in `.gitignore`. The repository holds only templates with placeholders.
 
@@ -63,9 +63,9 @@ Format of each item: **purpose / stage / minimum scope / required or optional / 
 #### A1. Create a private repository `amadeus` (the name is up to you)
 - **Purpose**: sync code and docs between the box and the Mac; keep version history so changes on the box can be rolled back.
 - **Stage**: now.
-- **Minimum scope**: create a **Private** repository under Kimi's personal account. The repository holds only code, persona templates, config templates, and docs; it **does not hold** Live2D model files (license limits, see §2.F), `data/` (memory, logs, screenshots, and the task ledger are all personal privacy), or any keys.
+- **Minimum scope**: create a **Private** repository under the user's personal account. The repository holds only code, persona templates, config templates, and docs; it **does not hold** Live2D model files (license limits, see §2.F), `data/` (memory, logs, screenshots, and the task ledger are all personal privacy), or any keys.
 - **Required or optional**: recommended. Required as soon as the box will write code; optional if everything is written on the Mac.
-- **Risk and how to narrow it**: Claude on the box might `git push --force` and wipe history, or accidentally commit a sensitive file. Narrowing: (1) keep a local clone on the Mac as the authoritative copy; (2) the box only pushes `box/*` branches, which Kimi reviews on the Mac before merging to `main`; (3) if the account plan supports branch protection or a ruleset on private repositories, forbid force-pushes to `main` (whether private repositories can use this depends on the GitHub plan and was not verified this time); (4) write `.gitignore` before the first commit.
+- **Risk and how to narrow it**: Claude on the box might `git push --force` and wipe history, or accidentally commit a sensitive file. Narrowing: (1) keep a local clone on the Mac as the authoritative copy; (2) the box only pushes `box/*` branches, which the user reviews on the Mac before merging to `main`; (3) if the account plan supports branch protection or a ruleset on private repositories, forbid force-pushes to `main` (whether private repositories can use this depends on the GitHub plan and was not verified this time); (4) write `.gitignore` before the first commit.
 
 #### A2. Repository credentials on the box (on the box, `gh auth status` currently shows **not logged in**)
 - **Purpose**: let the box `git clone / pull / push` this one repository.
@@ -78,11 +78,11 @@ Format of each item: **purpose / stage / minimum scope / required or optional / 
 - **Risk and how to narrow it**: Claude can read the private key or token and might exfiltrate it after a prompt injection. Narrowing: scope limited to a single repository; set an expiry on the PAT; when the project ends or a leak is suspected, delete the deploy key or revoke the PAT in the repository Settings; put no secrets in the repository, so that even if leaked, the loss is limited to this repository's code.
 - **Is the repository to be "authorized to Claude Code on the box"?** **No need** to install the Claude GitHub App, and no need to configure a `@claude` Actions integration. That stack is for cloud review in PRs and would also store an API key in Actions, which is beyond what v3 needs. Claude Code on the box only needs to be able to run `git` in the local repository directory, and the credential is the one above.
 
-#### A3. GitHub credentials on Kimi's Mac
+#### A3. GitHub credentials on the user's Mac
 - **Purpose**: pull and merge locally on the Mac.
 - **Stage**: now.
-- **Minimum scope**: whatever Kimi already uses day to day is fine (for example an SSH key or a `gh` login).
-- **Risk and how to narrow it**: if Claude Code also runs on the Mac, it can use Kimi's full GitHub permissions. Narrowing: do not turn on `bypassPermissions` for Claude Code on the Mac; keep `git push` and `gh` commands requiring confirmation.
+- **Minimum scope**: whatever the user already uses day to day is fine (for example an SSH key or a `gh` login).
+- **Risk and how to narrow it**: if Claude Code also runs on the Mac, it can use the user's full GitHub permissions. Narrowing: do not turn on `bypassPermissions` for Claude Code on the Mac; keep `git push` and `gh` commands requiring confirmation.
 
 ### B. LLMs, subscription logins, and API keys
 
@@ -95,24 +95,24 @@ Format of each item: **purpose / stage / minimum scope / required or optional / 
 
 #### B2. Claude Pro (`claude` CLI) login
 - **On the box**: already present. `/home/box/.config/claude-auth/token.env` exists (mode 600). When re-checked this time, only the variable name `CLAUDE_CODE_OAUTH_TOKEN` was seen in the file (`CLAUDE_AUTH_CODE` was not found in this file this time and may be set elsewhere; that does not affect the conclusion); `claude` 2.1.333 can run non-interactively. The box uses it to write plans and do review; nothing more needs to be done.
-- **On Kimi's Mac**: **a separate login is required**. Run `claude` on the Mac and follow the prompt to sign in with Kimi's own Pro account. **Do not copy token.env from the box to the Mac**, or the other way around. Item (1) of the conservative boundaries in v3 §8.3 is "do not read, copy, or exfiltrate any OAuth credentials."
-  - **Purpose**: (1) Kimi using Claude Code on the Mac to assist development (optional); (2) the week-4 spike and the v0.5 Dispatcher's Claude worker (`claude -p`, path A).
+- **On the user's Mac**: **a separate login is required**. Run `claude` on the Mac and follow the prompt to sign in with the user's own Pro account. **Do not copy token.env from the box to the Mac**, or the other way around. Item (1) of the conservative boundaries in v3 §8.3 is "do not read, copy, or exfiltrate any OAuth credentials."
+  - **Purpose**: (1) the user using Claude Code on the Mac to assist development (optional); (2) the week-4 spike and the v0.5 Dispatcher's Claude worker (`claude -p`, path A).
   - **Stage**: v0.1 (no later than before the week-4 spike).
   - **Minimum scope**: the subscription login itself has no selectable scopes. Scope is tightened by Dispatcher's command line: in plan_only mode, `--tools "Read,Glob,Grep"`, `--permission-mode dontAsk`, and hard-reject dangerous flags (v3 §6.9).
   - **Required or optional**: required when the spike and Dispatcher need it; optional for day-to-day development.
-  - **Risk**: on the box, Claude in bypass state can read token.env and might exfiltrate the subscription credential after a prompt injection. Narrowing: keep the file at mode 600, outside the repository; every repository's `.gitignore` should include `*.env` and `token.env`; if a leak is suspected, sign out of all sessions in claude.ai settings and sign in again. On the Mac, the worker and Kimi are the same system user, so credentials are in principle readable; this is the residual risk stated in v3 §6.11 and cannot be fully eliminated.
+  - **Risk**: on the box, Claude in bypass state can read token.env and might exfiltrate the subscription credential after a prompt injection. Narrowing: keep the file at mode 600, outside the repository; every repository's `.gitignore` should include `*.env` and `token.env`; if a leak is suspected, sign out of all sessions in claude.ai settings and sign in again. On the Mac, the worker and the user are the same system user, so credentials are in principle readable; this is the residual risk stated in v3 §6.11 and cannot be fully eliminated.
 
 #### B3. ChatGPT / Codex (`codex` CLI) login
 - **On the box**: already present. `/home/box/.codex/auth.json` exists (mode 600), `auth_mode` is a ChatGPT login, and the `OPENAI_API_KEY` field in the file is empty (the value was not read; only whether it was empty was checked); `codex-cli 0.172.0` can be used.
-- **On Kimi's Mac**: **a separate login is required** (`codex login`, with a ChatGPT account); do not copy `auth.json`. OpenAI official docs require treating this file as a password.
+- **On the user's Mac**: **a separate login is required** (`codex login`, with a ChatGPT account); do not copy `auth.json`. OpenAI official docs require treating this file as a password.
   - **Purpose**: week-4 spike (testing approval behavior under a managed policy); the Codex worker is deferred to the end of v0.5 or the start of v1.0.
   - **Stage**: v0.1 (the spike); official use at the end of v0.5 or in v1.0.
   - **Minimum scope**: Dispatcher uses only `-s read-only`, and hard-rejects `danger-full-access`, `--dangerously-bypass-approvals-and-sandbox`, and `--approve-for-me`.
   - **Required or optional**: the v0.5 Dispatcher MVP uses only Claude, so a Codex login is **optional** before v0.5.
-  - **Risk**: same as B2. If Kimi's ChatGPT account belongs to a school or enterprise workspace, there may be a managed policy (v3 §6.9). In that case, do not bypass it; Codex only does read-only work.
+  - **Risk**: same as B2. If the user's ChatGPT account belongs to a school or enterprise workspace, there may be a managed policy (v3 §6.9). In that case, do not bypass it; Codex only does read-only work.
 
 #### B4. Keys needed for path B (API key)—**optional, deferred**
-Path B in v3 §8.3 is enabled only when "the subscription path is unavailable, the Agent SDK is needed, or Kimi explicitly approves switching to usage-based billing." At that point the following are needed:
+Path B in v3 §8.3 is enabled only when "the subscription path is unavailable, the Agent SDK is needed, or the user explicitly approves switching to usage-based billing." At that point the following are needed:
 
 | Key | Purpose | Earliest stage | Minimum scope | Risk and how to narrow it |
 |---|---|---|---|---|
@@ -149,13 +149,13 @@ Path B in v3 §8.3 is enabled only when "the subscription path is unavailable, t
 | Permission | Corresponding feature (v3) | Earliest stage | Granted to whom | Required or optional | Risk and how to narrow it |
 |---|---|---|---|---|---|
 | **Microphone** | OLV's ASR voice input | **now** (week 1) | The browser running the OLV frontend, or the OLV desktop-pet app | **Required** | Follow "do not leave the mic on 24 hours" (4927); record only on wake or a key press. Do not grant it to the terminal that runs Claude Code |
-| **Screen Recording** (Screen & System Audio Recording) | The `screencapture` screenshot MCP (Kimi asking her to look at the screen; study-mode checks); OLV's screen vision | **v0.5** (not needed in v0.1) | Only the dedicated terminal or process that runs the screenshot MCP | Required in v0.5 | **High risk**: a screenshot can capture any window. Narrowing: grant only to Amadeus's dedicated terminal; the screenshot tool is available only on user trigger or in study mode (enforced in code) and is deleted after use; workers do not get this tool; **never grant it to the terminal where Claude Code lives**. Newer macOS will periodically ask for re-confirmation; that is normal |
+| **Screen Recording** (Screen & System Audio Recording) | The `screencapture` screenshot MCP (The user asking her to look at the screen; study-mode checks); OLV's screen vision | **v0.5** (not needed in v0.1) | Only the dedicated terminal or process that runs the screenshot MCP | Required in v0.5 | **High risk**: a screenshot can capture any window. Narrowing: grant only to Amadeus's dedicated terminal; the screenshot tool is available only on user trigger or in study mode (enforced in code) and is deleted after use; workers do not get this tool; **never grant it to the terminal where Claude Code lives**. Newer macOS will periodically ask for re-confirmation; that is normal |
 | **Automation (AppleEvents / `osascript`) → Finder** | Trash: `osascript` calling Finder `delete` (the preferred path in v3 §5.2) | **v0.1** (measured in week 2; the file tool must work in v0.1) | Amadeus's dedicated terminal → Finder (each target app is authorized separately) | Depends on measurement: if Homebrew `trash` can also preserve "Put Back," this item can be **not applied for at all** | Controlling Finder means being able to touch any file the user can. Narrowing: grant only Amadeus's dedicated terminal → Finder, not "System Events"; the tool code does path checks first. **If week-2 measurement finds that the `trash` tool works, prefer it and skip this authorization** |
-| **Automation → Calendar**, or **Calendars** permission (EventKit) | The timer that polls the calendar every minute (v0.1 pipeline); she proposes, and writes the calendar after Kimi confirms (v0.5) | **Read: v0.1 weeks 3–4**; write: v0.5 | The Amadeus core service or the calendar MCP process | Read: required in v0.1 (a local `.ics` or a handwritten `today.json` can also be used first, deferring the authorization to v0.5); write: required in v0.5 | The calendar contains private information. Both read and write go through the permission layer; writes require a confirmation dialog (v3 §7.2). The implementation (EventKit / AppleScript / Shortcuts) is to be chosen before week 3 per v3; grant only the corresponding item once chosen |
+| **Automation → Calendar**, or **Calendars** permission (EventKit) | The timer that polls the calendar every minute (v0.1 pipeline); she proposes, and writes the calendar after the user confirms (v0.5) | **Read: v0.1 weeks 3–4**; write: v0.5 | The Amadeus core service or the calendar MCP process | Read: required in v0.1 (a local `.ics` or a handwritten `today.json` can also be used first, deferring the authorization to v0.5); write: required in v0.5 | The calendar contains private information. Both read and write go through the permission layer; writes require a confirmation dialog (v3 §7.2). The implementation (EventKit / AppleScript / Shortcuts) is to be chosen before week 3 per v3; grant only the corresponding item once chosen |
 | **Shortcuts** (`shortcuts run`) | Study mode, exit study mode, sleep mode (v3 §7.1) | **v0.5** (in week 2, first build one by hand and test) | Running `shortcuts` itself needs no TCC; actions inside the Shortcut (Music, opening files, Focus) will ask in the Shortcuts app the first time they run | Required in v0.5 | Shortcuts must be fully non-interactive, or the CLI will hang; the tool layer sets a timeout and terminates by process group. **Do not** turn on "Allow Running Scripts" in Shortcuts settings (v3 does not need it), and **do not** use UI-scripting actions in Shortcuts (that would violate "no keyboard/mouse UI control") |
 | **Focus** | Study mode turns on Focus via a Shortcut and syncs to the iPhone / iPad | **v0.5** (test sync in week 2) | Grant Amadeus no permission: the Shortcut does the setting; turn on "Share Across Devices" in System Settings → Focus; the Mac and iPhone must be signed in to **the same Apple Account** | Required in v0.5 (this is a setting, not an authorization) | When judging Do Not Disturb, the Gatekeeper uses **its own state** and does not need to read the system's Focus state, so **do not apply** for a "Focus status" permission |
-| **Administrator password** (SelfControl) | Forced website blocking: `selfcontrol-cli start …` will show an administrator-password dialog (v3 §7.4a) | **v0.5** (week-4 spike tests a 5-minute block; formal integration in weeks 7–8) | Each time, Kimi herself types it in the dialog | Required in v0.5 | **Do not** store the password in any file, Keychain item, or sudoers, and **do not** use a root daemon to make it non-interactive (v3 explicitly keeps the dialog as an extra confirmation gate). **It must never appear on the box** |
-| Administrator password (installing software) | Installing Homebrew, `trash`, SelfControl | now | Kimi herself | Required (one-time) | Same as above: entered only in her presence, not handed to any agent |
+| **Administrator password** (SelfControl) | Forced website blocking: `selfcontrol-cli start …` will show an administrator-password dialog (v3 §7.4a) | **v0.5** (week-4 spike tests a 5-minute block; formal integration in weeks 7–8) | Each time, the user herself types it in the dialog | Required in v0.5 | **Do not** store the password in any file, Keychain item, or sudoers, and **do not** use a root daemon to make it non-interactive (v3 explicitly keeps the dialog as an extra confirmation gate). **It must never appear on the box** |
+| Administrator password (installing software) | Installing Homebrew, `trash`, SelfControl | now | the user herself | Required (one-time) | Same as above: entered only in her presence, not handed to any agent |
 | **Files and Folders** (protected folders such as Downloads, Documents, Desktop) | Allowlisted folders for the filesystem MCP (course materials, Downloads, the Amadeus workspace) | **v0.1** | Amadeus's dedicated terminal, **checking only the one folder that is used** (e.g. only Downloads) | Needed only when the allowlist includes a protected folder | **Suggestion**: put the Amadeus workspace and course materials under unprotected directories such as `~/Amadeus/` and `~/Courses/`, so that **no TCC authorization is needed at all**; authorize Downloads separately only when Downloads really need to be organized |
 | **Full Disk Access** | **No feature needs it** | — | **Do not grant** | **Not needed** | The allowlisted-folder approach is already enough (v3 §5.1 itself says only a few folders are opened). Granting FDA would let any process in that terminal (including Claude Code / a Codex worker) read Mail, Messages, Safari history, other apps' data, and all kinds of credentials, **in direct conflict with v3's least-privilege principle**. If some tool one day reports "permission denied," first check whether the path is off the allowlist, rather than turning on FDA |
 | **Accessibility** | **No feature needs it**: v3 §2.2 is explicit that there is "no keyboard/mouse UI control"; the desktop pet's click-through is a window attribute and does not need this permission | — | **Do not grant** | **Not needed** | Once granted, it amounts to allowing keyboard/mouse control and reading the UI, exactly the capability v3 forbids |
@@ -187,7 +187,7 @@ Path B in v3 §8.3 is enabled only when "the subscription path is unavailable, t
 
 | Item | Purpose | Stage | Required or optional | Notes |
 |---|---|---|---|---|
-| Apple Account (Mac and iPhone signed into the same one) | Focus cross-device sync | v0.5 | Required (Kimi should already have one) | **Sign in only on Kimi's devices; do not hand it to any agent** |
+| Apple Account (Mac and iPhone signed into the same one) | Focus cross-device sync | v0.5 | Required (The user should already have one) | **Sign in only on the user's devices; do not hand it to any agent** |
 | Jomo on the iPhone | Soft blocking on the iPhone side (v3 §7.4c: write a timed automation on the iPhone in advance) | v0.5 | Optional | Whether it is paid, and whether a subscription is needed, was not verified this time; there is also no evidence that a Mac can trigger Jomo |
 | SelfControl 4.x | Website blocking | v0.5 | Required (if website blocking is to be done) | Free, no account needed |
 | Homebrew | Installing tools such as `trash` | now | Required | No account needed |
@@ -198,7 +198,7 @@ Path B in v3 §8.3 is enabled only when "the subscription path is unavailable, t
 
 | Stage | What to prepare |
 |---|---|
-| **now** | Gemini API key (Mac only, with a quota set); Mac development environment and the administrator password (entered by Kimi herself); microphone permission; a private GitHub repository + a single-repo deploy key or fine-grained PAT for the box; a git identity on the box; download Live2D assets and check the LICENSE; sherpa-onnx / FunASR models and Edge TTS (neither needs a key) |
+| **now** | Gemini API key (Mac only, with a quota set); Mac development environment and the administrator password (entered by the user herself); microphone permission; a private GitHub repository + a single-repo deploy key or fine-grained PAT for the box; a git identity on the box; download Live2D assets and check the LICENSE; sherpa-onnx / FunASR models and Edge TTS (neither needs a key) |
 | **v0.1 (weeks 1–4)** | Week 2: from the Trash measurement, decide whether to grant "Automation → Finder"; allowlisted folders (prefer unprotected directories); weeks 3–4: calendar read permission (a local `.ics` can also be used first to defer this); before the week-4 spike: **sign into `claude` separately on the Mac** (`codex` is optional); during the week-4 spike, try a 5-minute SelfControl block (enter the administrator password by hand) |
 | **v0.5** | Screen Recording (granted only to Amadeus's dedicated terminal); calendar write; authorization of the individual actions inside Shortcuts; Focus "Share Across Devices"; formal integration of SelfControl; optional: Jomo, Login Items; Codex login (end of v0.5) |
 | **v1.0** | Optional: path-B Anthropic / OpenAI API keys (with a spend cap); an API key for the Agent SDK backend; depending on transcription quality, whether a cloud ASR is needed; re-evaluate remote workers |
@@ -219,7 +219,7 @@ Path B in v3 §8.3 is enabled only when "the subscription path is unavailable, t
 | Tools | git, node, python, uv, ffmpeg, jq, scrot; XFCE (`DISPLAY=:4`) | No need to add |
 | Mac-specific capabilities | **Impossible to have**: `shortcuts`, Focus, SelfControl, `screencapture` and TCC, the system calendar, Finder Trash | Can only be done on the Mac |
 
-**On the Mac (for Kimi to confirm herself), still missing or to be confirmed**: a Gemini key; a Homebrew / Python environment; a separate `claude` / `codex` login on the Mac (the "already signed in on this machine" in v3 §2.4 was measured on the box and **does not represent the Mac**); microphone authorization; from week 1, two separate terminals (one dedicated to Amadeus vs. one dedicated to Claude Code).
+**On the Mac (for the user to confirm herself), still missing or to be confirmed**: a Gemini key; a Homebrew / Python environment; a separate `claude` / `codex` login on the Mac (the "already signed in on this machine" in v3 §2.4 was measured on the box and **does not represent the Mac**); microphone authorization; from week 1, two separate terminals (one dedicated to Amadeus vs. one dedicated to Claude Code).
 
 ---
 
@@ -233,7 +233,7 @@ Path B in v3 §8.3 is enabled only when "the subscription path is unavailable, t
 | `workflow`, `read:org`, `admin:*`, `delete_repo`, `gist` | **Not needed** | No CI is planned, and no organization is involved; add `workflow` separately later if CI is added |
 | Claude GitHub App / `@claude` Actions integration | **Not needed** | Beyond the scope of v3, and would also store an API key in the cloud |
 | Supabase / Firebase / any cloud database | **Deferred (optional)** | v0.1–v1.0 are all local-first; this is only relevant to later commercialization |
-| Anthropic / OpenAI API keys (path B) | **Deferred (optional)** | Enabled only when the subscription path fails, the Agent SDK is needed, or Kimi approves usage-based billing |
+| Anthropic / OpenAI API keys (path B) | **Deferred (optional)** | Enabled only when the subscription path fails, the Agent SDK is needed, or the user approves usage-based billing |
 | A search API key | **Deferred (optional)** | `ddg-search` is enough to start |
 | ASR / TTS keys | **Not needed** | sherpa-onnx / FunASR run locally; Edge TTS needs no key |
 | A Hugging Face / ModelScope token | **Not needed** | Public models need no login |

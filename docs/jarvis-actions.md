@@ -80,7 +80,7 @@ and Amadeus carries on.
 ## Lights out (feature #11, `core/lights_out.py`)
 
 Between `lights_out.start` and `end` (local time, `timezone`; may cross midnight), while
-Kimi is active, Amadeus nudges at most 3 times per night, at least `interval_min` apart:
+The user is active, Amadeus nudges at most 3 times per night, at least `interval_min` apart:
 
 | nudge | speech                                   | action                    |
 |-------|------------------------------------------|---------------------------|
@@ -92,7 +92,7 @@ Kimi is active, Amadeus nudges at most 3 times per night, at least `interval_min
   00:30 are the same night. Windows must not contain noon.
 - **Active** = the idle source is not "away" (`sources.idle.threshold_s` without input).
   That is the simplest reliable signal; the front-app source only reports changes after a
-  dwell. Without an idle source (not macOS, or disabled) Kimi counts as active.
+  dwell. Without an idle source (not macOS, or disabled) the user counts as active.
 - The dim follows the batch whether she spoke or the model chose silence; it is skipped
   (audited `dropped`) when the Gatekeeper blocked the batch.
 - **Gatekeeper** owns the count (`data/state/lights_out.json`, survives a restart).
@@ -143,8 +143,8 @@ Demo and trigger only. No timer, pipeline hook or LLM ever sends `summon` or `mo
 | `dismiss_window` | none | hands, browser | yes (gatekept) |
 | `window_restore` | none | hands | no (policy/trigger only) |
 
-The context prompt allows `window_self` only when Kimi asks for a bigger or smaller window, and
-`dismiss_window` only when Kimi explicitly asks to get rid of the current window. Hands does
+The context prompt allows `window_self` only when the user asks for a bigger or smaller window, and
+`dismiss_window` only when the user explicitly asks to get rid of the current window. Hands does
 the moving (see the Hammerspoon README; it needs Accessibility). The page module
 `amadeus-ui/jarvis/amadeus-window.js` plays a gesture: JarvisDismiss for dismiss, Happy or
 TapBody for grow, and Huff or Shy for shrink. Its demos are `winself` and `dismisswin`. The page
@@ -155,7 +155,7 @@ Test route: `POST /debug/window {op: grow|shrink|reset|restore|dismiss}`. From t
 
 ## Speech intents (`integrations/olv/intent.py`)
 
-Kimi talks to OLV's own agent, so the OLV bridge also checks each user utterance (typed text
+The user talks to OLV's own agent, so the OLV bridge also checks each user utterance (typed text
 and ASR results both pass through OLV's `process_user_input`, which the bridge wraps) with a
 deterministic keyword matcher, with no extra LLM call. A match is sent in a background thread
 (1 s timeouts) to `POST /intent/action` on the hub; if the hub is down, it goes straight to

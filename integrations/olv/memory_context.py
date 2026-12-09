@@ -30,7 +30,7 @@ TIMEOUT_S = 0.8
 COMMAND_TIMEOUT_S = 8.0   # MEMFIX: a memory command turn waits for one small LLM call in the core
 FAIL_TTL_S = 15.0
 PROACTIVE_TTL_S = 30.0
-MAX_CHARS = 6000
+MAX_CHARS = 8200   # AUTOFIX: room for the 5000-char block plus the recent-conversation recap
 
 Poster = Callable[[str, dict[str, Any], float], dict[str, Any]]
 
@@ -106,7 +106,9 @@ def augment_system(system: Any, user_text: str, turn_id: str, proactive: bool, c
     except Exception:  # noqa: BLE001
         return system
     if not block:
+        log.info("Amadeus memory: block not injected")
         return system
+    log.info(f"Amadeus memory: block injected ({len(block)} chars)")
     return f"{system or ''}\n\n{block}".lstrip()
 
 

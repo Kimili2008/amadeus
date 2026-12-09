@@ -1,20 +1,20 @@
 # DeepTutor-like features for Amadeus v0.5: integration proposal
 
-Status: proposal, not yet approved by Kimi. Date: 2026-12-01.
+Status: proposal, not yet approved by the user. Date: 2026-12-01.
 Process: three review rounds with Claude Code (Opus 5.5) on the box, challenged by the orchestrating agent; Codex was asked for a second opinion (its sandbox could not read the files, so only its general points are used, see §11). Working files: `/workspace/amadeus-plan/deeptutor/` (REPORT.md = DeepTutor research, PROPOSAL-r2/r3).
 
 Inputs: `amadeus/docs/amadeus-plan-v3.md` (v3), DeepTutor source `deeptutor/src` (commit `122cd98`, v1.7.4), the official Claude and Gemini PDF docs (§8).
-Tags: **[V]** = verified in the plan, the source, or official docs. **[E]** = my estimate. None of the RAM or latency numbers here were measured on Kimi's Mac.
+Tags: **[V]** = verified in the plan, the source, or official docs. **[E]** = my estimate. None of the RAM or latency numbers here were measured on the user's Mac.
 
 ## 0. TL;DR
 
-1. **No embeddings or vector RAG in v0.5.** The pilot is **two courses chosen by Kimi: Analog Circuits and Western Philosophy** (§2.2), each assumed roughly 100–300 pages. Retrieval is a **lecture map** (lecture → PDF page range, written by hand) plus an optional **SQLite FTS5/BM25** index over page text. For card generation and hints, the **relevant PDF pages go natively to a multimodal cloud model**. Both Gemini and Claude read each page as an image plus extracted text, so equations and figures survive. This removes the embedding provider, the rebuild rules and the pypdf-mangles-equations problem.
+1. **No embeddings or vector RAG in v0.5.** The pilot is **two courses chosen by the user: Analog Circuits and Western Philosophy** (§2.2), each assumed roughly 100–300 pages. Retrieval is a **lecture map** (lecture → PDF page range, written by hand) plus an optional **SQLite FTS5/BM25** index over page text. For card generation and hints, the **relevant PDF pages go natively to a multimodal cloud model**. Both Gemini and Claude read each page as an image plus extracted text, so equations and figures survive. This removes the embedding provider, the rebuild rules and the pypdf-mangles-equations problem.
 2. **No DeepTutor process anywhere**, not on the Mac and not on the Linux box. That verdict is final for v0.5.
-3. **`review_grade` is pure code.** Kurisu reads out the back and Kimi gives a self-rating. There is no model call per card. LLM feedback runs only when Kimi asks "why?".
+3. **`review_grade` is pure code.** Kurisu reads out the back and the user gives a self-rating. There is no model call per card. LLM feedback runs only when the user asks "why?".
 4. **Hints are strictly pull.** No silence-timeout offers. The `study` server never emits events and so never goes through the Gatekeeper.
 5. **Effort re-estimated for a learning developer:** about 4.5–6 days for the minimum slice, about 8–10.5 days for everything. Work follows a priority order (§6).
 6. **Amadeus owns the review schedule** (its own SM-2). Anki export is optional, for phone review only.
-7. **Hints never present AI-generated steps as official.** Problem sheets have official final answers only. Amadeus first asks whether Kimi has her own answers (`user_provided`, highest priority); only if not does the AI extract them from the sheet PDFs into `official_answers` with provenance, stored as `extracted` until Kimi confirms them; low-confidence extractions are flagged, not guessed (§5.2).
+7. **Hints never present AI-generated steps as official.** Problem sheets have official final answers only. Amadeus first asks whether the user has her own answers (`user_provided`, highest priority); only if not does the AI extract them from the sheet PDFs into `official_answers` with provenance, stored as `extracted` until the user confirms them; low-confidence extractions are flagged, not guessed (§5.2).
 8. **Western Philosophy essay feedback is rubric-based** (configurable rubric file, replaceable by the tutor's rubric), per criterion, labelled unverified, never changes the schedule (§5.3).
 9. **Pluggable LLM provider** (Gemini default; Anthropic, OpenAI, OpenRouter ready), switched with one config line (§2.1).
 10. Borrowed from DeepTutor: **only** the ~30-line SM-2 `schedule()` logic, retyped by hand after reading it, and the Anki text-format idea. DeepTutor's exporter **does** convert `$…$`/`$$…$$` to MathJax `\(…\)`/`\[…\]` [V].
@@ -23,29 +23,29 @@ Tags: **[V]** = verified in the plan, the source, or official docs. **[E]** = my
 
 - 8 GB RAM. Voice or Live2D stutter is the worst failure (§6.7). Every resident process has to justify itself.
 - v0.5 priorities: (1) study mode, briefing, calendar and search; (2) late-night reminders and forced blocking (SelfControl, app killer); (3) Dispatcher MVP. Study cards appear only in weeks 7–8, **next to priority-2 work** (§10.3).
-- Kimi is learning Python, LLM APIs and agents while building (§2, §10.3).
+- The user is learning Python, LLM APIs and agents while building (§2, §10.3).
 - Two pilot courses with different needs: Analog Circuits (equations, circuit diagrams, numeric answers) and Western Philosophy (concepts, arguments, objections, essay-style answers) (§2.2).
-- In study/Focus mode the Gatekeeper is on Do Not Disturb and Kurisu does not speak proactively. The hard rule is try first → hint → answer, with answers taken from notes and official solutions (§7.1). Kimi's sheets have official final answers only, so see §5.1.
+- In study/Focus mode the Gatekeeper is on Do Not Disturb and Kurisu does not speak proactively. The hard rule is try first → hint → answer, with answers taken from notes and official solutions (§7.1). The user's sheets have official final answers only, so see §5.1.
 - Thinking diagnosis is the v1.0 flagship and must not be crowded out (§10.1). An independent MCP server survives the harness swap.
 
 ## 2. Retrieval: Option D vs embeddings (challenges 1 and 2)
 
 | | **D: lecture map + FTS5 + native PDF** (chosen) | r2: pypdf chunks + cloud embeddings + hybrid |
 |---|---|---|
-| Ingest | Kimi types `lectures.yaml` (lecture, title, file, pages, topics); optionally `pypdf` page text → FTS5 (search only) | Parse, chunk, embed, store vectors; rebuild if the model changes |
+| Ingest | the user types `lectures.yaml` (lecture, title, file, pages, topics); optionally `pypdf` page text → FTS5 (search only) | Parse, chunk, embed, store vectors; rebuild if the model changes |
 | Equations | **Model sees the page images**, so equations, derivations and figures are intact [V: §8] | Text extraction mangles them; LaTeX sources usually unavailable |
 | Dependencies | `pypdf` (optional), SQLite built-in FTS5, one LLM SDK | + embedding API, numpy, rebuild/versioning logic |
 | Extra RAM [E] | ~20–50 MB in the `study` process | 50–150 MB |
 | Quality | Good for "which lecture covers X?" because a human wrote the map. FTS5 on prose and headings works even if equations are garbled. Weak on vague semantic queries | Better on paraphrased queries; worse on equation content |
-| Effort [E, for Kimi] | map 0.5 d, FTS5 1 d (optional) | 3–5 d |
+| Effort [E, for the user] | map 0.5 d, FTS5 1 d (optional) | 3–5 d |
 
 **Cost and latency, per call (token math from the docs [V]; prices not quoted, so check the pricing page):**
 - Gemini: ~560 tokens/page at the default resolution (258 on 2.5) → a 25-page lecture ≈ 14k tokens; the whole 250-page course ≈ 140k.
 - Claude: 1,500–3,000 text tokens + ≤1,568 image tokens per page → a 25-page lecture ≈ 75–115k tokens; the whole course doesn't fit under 1M context with the 100-page limit (600 pages only with a ≥1M window).
-- So: **Gemini is roughly 5–8× cheaper per page here and stays the default.** Kimi may use the Anthropic API for now; switching is one config line (§2.1). **Never send the whole course.** Send one lecture (cards) or 2–6 pages (hints).
+- So: **Gemini is roughly 5–8× cheaper per page here and stays the default.** The user may use the Anthropic API for now; switching is one config line (§2.1). **Never send the whole course.** Send one lecture (cards) or 2–6 pages (hints).
 - Latency [E, unmeasured]: a 25-page call ~5–20 s. That's fine for card generation, which is a batch job outside the voice loop. A hint on 2–6 pages is maybe 2–6 s, so Kurisu should say a short filler line ("Let me look at lecture 4…") before it. Measure in week 7.
 - Uploading: Gemini Files API keeps a file for 48 h [V], so cache the `file_id` per lecture and re-upload after expiry. Claude has a Files API and also accepts base64.
-- **Permission:** Kimi confirmed (2026-12-01) that her school allows uploading lecture PDFs to cloud LLMs, so PDF-page card generation stays. Only files listed in `lectures.yaml` are ever uploaded.
+- **Permission:** The user confirmed (2026-12-01) that her school allows uploading lecture PDFs to cloud LLMs, so PDF-page card generation stays. Only files listed in `lectures.yaml` are ever uploaded.
 - **Scanned or handwritten notes:** native PDF still works because the model reads the images. FTS5 would be empty for them, so the map carries search.
 
 ### 2.1 LLM provider configuration (pluggable)
@@ -115,16 +115,16 @@ Effort for the second course profile: about +1–1.5 days [E] (figure crops and 
 
 ## 3. Feature table
 
-| Feature | What it does | v0.5? | Method | RAM [E] | Effort for Kimi [E] | Main risks |
+| Feature | What it does | v0.5? | Method | RAM [E] | Effort for the user [E] | Main risks |
 |---|---|---|---|---|---|---|
-| **Lecture map** | `lectures.yaml` → which pages cover a topic | **Min** | C | ~0 | 0.5 d | Map is incomplete (Kimi edits it) |
+| **Lecture map** | `lectures.yaml` → which pages cover a topic | **Min** | C | ~0 | 0.5 d | Map is incomplete (The user edits it) |
 | **Review cards + SM-2** | Store cards, schedule due items, voice review, pure-code grading | **Min** | B (SM-2 logic retyped) + C | ~0 | 2–3 d | Too many cards (daily cap in code) |
-| **Card generation** | One lecture PDF → ≤8 draft cards (strict JSON) → Kimi approves | **Min** | C, prompt idea from DeepTutor `agents/question/prompts` | ~0 (cloud) | 1–1.5 d | Hallucinated or wrong cards, hence the approval gate; JSON failures (retry once) |
+| **Card generation** | One lecture PDF → ≤8 draft cards (strict JSON) → the user approves | **Min** | C, prompt idea from DeepTutor `agents/question/prompts` | ~0 (cloud) | 1–1.5 d | Hallucinated or wrong cards, hence the approval gate; JSON failures (retry once) |
 | **Attempt log** | Append-only evidence for v1.0 diagnosis | **Min** | C | 0 | 0.5–1 d | Schema drift (add `schema_version`) |
 | FTS5 search | Keyword search over page text, cite `lecture p.N` | Optional | C | ~20–50 MB | 1 d | Garbled equation text (acceptable for search) |
 | Hint ladder | Pull-only hints, level-gated; top level reveals only the official final answer; AI step guidance labelled unverified (§5.1). Mainly Analog Circuits | Optional (wk 9–10 ok) | C | ~0 | 1.5–2 d | Answer leakage; wrong AI steps (mitigated by the answer check) |
 | LLM "why?" feedback | Explains a card on request | Optional | C | ~0 | 0.5 d | Cost (on request only) |
-| Anki export | Optional TSV export with GUID, MathJax delimiters, for phone review | Optional (wk 9–10) | B idea + C | 0 | 0.5 d | Schedules diverge if Kimi also grades in Anki (Amadeus stays the scheduler of record) |
+| Anki export | Optional TSV export with GUID, MathJax delimiters, for phone review | Optional (wk 9–10) | B idea + C | 0 | 0.5 d | Schedules diverge if the user also grades in Anki (Amadeus stays the scheduler of record) |
 | Deep research | Cited summary via Dispatcher `plan_only` worker | After Dispatcher MVP | B prompts | worker | 0.5 d | Dispatcher slip |
 | Embedding RAG | Semantic search over many courses | **v1.x, only if** FTS5 + map fail on real queries | C | 50–150 MB | 3–5 d | — |
 | Mastery path, full solve | DeepTutor `learning/`, `capabilities/solve` | No (v1.0+, inverted for diagnosis) | B ideas | — | weeks | Crowds out diagnosis |
@@ -146,13 +146,13 @@ All tools go through the permission layer and the audit log (v3 §5.6). **The se
 | `review_next` | `course?` | `{card_id, front, voice_ok, source}` | **Never includes `back`** |
 | `review_reveal` | `card_id` | `{back}` | Marks the reveal time; logs time-to-reveal |
 | `review_grade` | `card_id, self_rating: again/hard/good/easy, answer_text?` | `{next_due}` | **Pure code**: SM-2 update + `review_events` + `attempts`. Refuses if not revealed |
-| `card_explain` | `card_id, question?` | `{explanation, source}` | Only when Kimi asks "why?". LLM on the card's source pages |
+| `card_explain` | `card_id, question?` | `{explanation, source}` | Only when the user asks "why?". LLM on the card's source pages |
 | `hint` | `problem_ref/text, level 1–4, pages?` | `{hint, level, provenance, verified, source}` | Pull only (§5). Level n requires level n−1 or an explicit "just show me". Level 4 returns **only the official final answer**. See §5.1 for provenance labels and the answer check |
-| `answers_ask` | `sheet_file` | `{has_user_answers}` | First step of answer sourcing (§5.2): Kimi is asked once per problem sheet whether she has her own answers or answer files for it. The reply is stored per sheet and never asked again. Never calls the AI |
-| `answers_add_user` | `sheet_file, question_no?, final_answer? or answer_file?` | `{added}` | Stores Kimi's own answers (typed, spoken or from a file she points to; files must be on the allowlist) with `status=user_provided` |
+| `answers_ask` | `sheet_file` | `{has_user_answers}` | First step of answer sourcing (§5.2): The user is asked once per problem sheet whether she has her own answers or answer files for it. The reply is stored per sheet and never asked again. Never calls the AI |
+| `answers_add_user` | `sheet_file, question_no?, final_answer? or answer_file?` | `{added}` | Stores the user's own answers (typed, spoken or from a file she points to; files must be on the allowlist) with `status=user_provided` |
 | `answers_extract` | `sheet_file, question_nos?` | `{extracted, flagged}` | Only called after `answers_ask` returned no user answers for those questions. AI reads the problem-sheet PDF and writes final answers to `official_answers` with `status=extracted` (§5.2). Low-confidence items get `status=flagged` and no answer value |
-| `answers_review` | `sheet?, status?` | list of answers with file, page, question no., confidence | For Kimi's spot-checks |
-| `answers_correct` | `answer_id, final_answer?, confirm?` | `{status}` | Kimi confirms (`status=confirmed`) or corrects (`status=corrected`) an answer |
+| `answers_review` | `sheet?, status?` | list of answers with file, page, question no., confidence | For the user's spot-checks |
+| `answers_correct` | `answer_id, final_answer?, confirm?` | `{status}` | the user confirms (`status=confirmed`) or corrects (`status=corrected`) an answer |
 | `essay_feedback` | `card_id or prompt, answer_text, rubric?` | `{rubric_id, rubric_version, criteria: [{id, level, comment, evidence_quote}], overall_comment, provenance: ai_unverified}` | Optional, on request only, Western Philosophy. Uses the active rubric (§5.3). Never changes the self-rating or the schedule |
 | `attempt_log` | `item_ref, outcome, note?, media_path?` | `{attempt_id}` | Homework done off-card; media path must be on the allowlist |
 
@@ -161,17 +161,17 @@ Tables: `cards, card_state, review_events, attempts(id, ts, course, topic, item_
 
 ## 5. Voice UX, Study/Focus mode and the Gatekeeper (challenges 5 and 8)
 
-- **Two separate activities.** *Study/Focus* (working on problem sheets): Kurisu is silent. The `study` server is still reachable, but **only when Kimi speaks first** ("Kurisu, hint for 3b"). *Review* (cards) is an explicit session Kimi starts ("five cards"), or accepts from the boot briefing. The briefing goes through the Gatekeeper like any proactive line, and never during Focus.
+- **Two separate activities.** *Study/Focus* (working on problem sheets): Kurisu is silent. The `study` server is still reachable, but **only when the user speaks first** ("Kurisu, hint for 3b"). *Review* (cards) is an explicit session the user starts ("five cards"), or accepts from the boot briefing. The briefing goes through the Gatekeeper like any proactive line, and never during Focus.
 - **Pull-only hints, enforced.** r2's "silence timeout → offer a hint" is **removed**, because it was push. The `study` MCP has no scheduler or event source, so it can't trigger speech at all. Hints come only from tool calls the brain makes in reply to an ASR turn. Defence in depth: `hint` requires a `user_turn_id` and the server rejects the call if that turn is older than ~60 s (by reading the core service's speech/ASR log). Whether OLV exposes a usable turn id is **unverified**. If it doesn't, the persona rule plus the audit log are the fallback.
-- **The Gatekeeper's role:** it governs *proactive* speech only (briefing proposals, Dispatcher callbacks). Replies to Kimi's own request aren't proactive and pass straight through, so a hint is never blocked or counted against the reminder cap. Review proposals in the briefing **do** count toward the cap.
-- **Grading loop with no model call:** front (spoken if `voice_ok`, otherwise shown in the bubble with "card on screen") → Kimi answers aloud or says "show me" → `review_reveal` → Kurisu reads the back → "Again, hard, good, easy?" → `review_grade`. Latency per card is about one TTS turn. Saying "why?" calls `card_explain`. The ASR'd answer text is stored for v1.0 but isn't graded.
+- **The Gatekeeper's role:** it governs *proactive* speech only (briefing proposals, Dispatcher callbacks). Replies to the user's own request aren't proactive and pass straight through, so a hint is never blocked or counted against the reminder cap. Review proposals in the briefing **do** count toward the cap.
+- **Grading loop with no model call:** front (spoken if `voice_ok`, otherwise shown in the bubble with "card on screen") → the user answers aloud or says "show me" → `review_reveal` → Kurisu reads the back → "Again, hard, good, easy?" → `review_grade`. Latency per card is about one TTS turn. Saying "why?" calls `card_explain`. The ASR'd answer text is stored for v1.0 but isn't graded.
 - Analog Circuits cards with formulas or circuit figures are `voice_ok=false`: Kurisu says "card on screen" and the bubble shows the formula and the figure crop. Western Philosophy cards are mostly speakable.
 - Equation-heavy backs go on screen, not through TTS (`voice_ok=false`). How OLV renders LaTeX in the bubble is **unverified**, so test it in week 7. Plain Unicode for simple expressions may be the pragmatic choice.
 - Persona lines that refer to history ("third lapse on this topic this week") must come from `attempts` counts and are never invented.
 
 ### 5.1 Hint policy: official final answers only
 
-Kimi's problem sheets come with **official final answers only, no worked solutions**. So:
+The user's problem sheets come with **official final answers only, no worked solutions**. So:
 
 - **Every hint carries a provenance label** stored with it and spoken or shown with it: `official` (the final answer from `official_answers`), `notes` (a pointer to lecture pages, quoting the notes), or `ai_unverified` (model-generated guidance).
 - **Level 1:** which lecture pages are relevant (`notes`). **Level 2:** a strategic nudge, e.g. which principle or method applies (`ai_unverified`). **Level 3:** the next step (`ai_unverified`). **Level 4:** **only the official final answer** (`official`). If no official answer is stored, level 4 says so and offers nothing more. It never substitutes an AI answer.
@@ -182,10 +182,10 @@ Kimi's problem sheets come with **official final answers only, no worked solutio
 - **Western Philosophy:** there is usually no single final answer. Hints are `notes` pointers (relevant lecture or reading pages) and `ai_unverified` prompts such as "what is the strongest objection to this premise?". The numeric answer check does not apply; level 4 reveals an official answer only if the sheet has one.
 - Every hint (level, provenance, verified flag) is written to `attempts`, which feeds v1.0 diagnosis.
 
-### 5.2 Answer sourcing: Kimi's own answers first, then AI extraction
+### 5.2 Answer sourcing: The user's own answers first, then AI extraction
 
 **Sourcing order (enforced in code):**
-1. **Once per problem sheet** (decided by Kimi), the first time a sheet needs an answer (a hint request, or Kimi adds the sheet), Amadeus **asks Kimi whether she has her own answers or answer files** for that sheet (`answers_ask`). The reply is stored per sheet and never asked again for that sheet. This is a reply in an ongoing conversation, not proactive speech.
+1. **Once per problem sheet** (decided by the user), the first time a sheet needs an answer (a hint request, or the user adds the sheet), Amadeus **asks the user whether she has her own answers or answer files** for that sheet (`answers_ask`). The reply is stored per sheet and never asked again for that sheet. This is a reply in an ongoing conversation, not proactive speech.
 2. If she does, they are stored with `answers_add_user` as `status=user_provided`, `source=user`, with the same provenance fields (sheet file, page if known, question number, and the answer file path if any). If she points to an answer file, the AI may read that file to transcribe it, but rows still count as `user_provided`, with low-confidence transcriptions flagged for her to check.
 3. **Only if she has none** for those questions does `answers_extract` run on the sheet PDFs. The server refuses `answers_extract` for questions that already have a `user_provided` answer or where `answers_ask` hasn't been answered.
 4. **Priority:** `user_provided` answers always win over extracted ones. If both exist (e.g. she adds her own later), the extracted row is kept for audit but not used; a disagreement between them is shown to her once, never silently resolved.
@@ -194,15 +194,15 @@ Kimi's problem sheets come with **official final answers only, no worked solutio
 `{question_no, page, final_answer, unit, answer_kind: numeric|symbolic|text|none, confidence: 0-1, evidence_quote}`.
 
 - **Provenance is mandatory:** every row stores the sheet file, page number and question number, plus the model id and time of extraction.
-- **Status:** rows are written as `extracted`. They are official answers *as read by the AI*, not yet checked by Kimi.
+- **Status:** rows are written as `extracted`. They are official answers *as read by the AI*, not yet checked by the user.
 - **Flag, don't guess:** a row is set to `flagged`, with no `final_answer`, when the model's confidence is below a threshold (e.g. 0.8), the evidence quote isn't found in the page text, the answer is illegible, or the question number is ambiguous. Code also flags rows where a second extraction pass (same or another provider) disagrees.
-- **Spot-check and correct:** `answers_review` lists answers by sheet and status; Kimi can confirm (`confirmed`) or fix (`corrected`, keeping the original extracted value for audit) by voice or in a simple table view. The briefing can mention "3 flagged answers on sheet 2" once, through the Gatekeeper.
+- **Spot-check and correct:** `answers_review` lists answers by sheet and status; the user can confirm (`confirmed`) or fix (`corrected`, keeping the original extracted value for audit) by voice or in a simple table view. The briefing can mention "3 flagged answers on sheet 2" once, through the Gatekeeper.
 - **Use in hints:** see §5.1. Flagged answers are never revealed or used for the answer check.
 - Western Philosophy sheets without final answers produce rows with `answer_kind=none`, so hints know there is nothing official to reveal.
 
 ### 5.3 Western Philosophy essay feedback: rubric-based
 
-Essay feedback is driven by a **configurable rubric file**, `config/rubrics/western-philosophy.yaml`. The default below ships with Amadeus; **Kimi's tutor's rubric can replace it** by dropping in a file with the same schema and pointing `active_rubric` at it in the course profile. No code change.
+Essay feedback is driven by a **configurable rubric file**, `config/rubrics/western-philosophy.yaml`. The default below ships with Amadeus; **the user's tutor's rubric can replace it** by dropping in a file with the same schema and pointing `active_rubric` at it in the course profile. No code change.
 
 ```yaml
 # config/rubrics/western-philosophy.yaml (default; replaceable by the tutor's rubric)
@@ -248,9 +248,9 @@ criteria:
       4: Concepts used precisely, with relevant distinctions drawn
 ```
 
-- **Per-criterion output:** for each criterion, a level, a one or two sentence comment, and an `evidence_quote` from Kimi's answer. Code validates that every criterion in the active rubric is present and every level is in range; otherwise the feedback is discarded and retried once.
+- **Per-criterion output:** for each criterion, a level, a one or two sentence comment, and an `evidence_quote` from the user's answer. Code validates that every criterion in the active rubric is present and every level is in range; otherwise the feedback is discarded and retried once.
 - **Always labelled unverified:** the result carries `provenance: ai_unverified`, Kurisu introduces it as "my unofficial reading against the rubric", and the bubble shows the tag and the rubric id and version.
-- **Never changes the schedule:** feedback is stored in `essay_feedback_log` for v1.0 diagnosis only. The SM-2 state changes only through Kimi's self-rating.
+- **Never changes the schedule:** feedback is stored in `essay_feedback_log` for v1.0 diagnosis only. The SM-2 state changes only through the user's self-rating.
 - **Voice:** Kurisu speaks only the overall comment and the weakest criterion; the full table is on screen.
 - **Tutor rubric:** any number of criteria and levels is allowed; the schema check uses whatever the active file defines. Rubric changes bump `version`, so old feedback stays interpretable.
 
@@ -263,11 +263,11 @@ criteria:
 | Wk 9–10 (with the Dispatcher slip) | FTS5 `lecture_find`, `answers_ask/add_user/extract/review/correct` + `hint`, rubric-based `essay_feedback`, `card_explain`, optional Anki export | 4–5 |
 | v1.0 | Media capture for think-aloud, FSRS replay over `review_events` | — |
 
-**Priority order** (Kimi decides scope as she goes): v3's v0.5 priorities stay as they are (study mode / briefing / calendar / search, then late-night reminders and forced blocking, then the Dispatcher MVP). Within the `study` server, build in this order: (1) `attempts` schema + review loop with SM-2 + `cards_add` + `study_status`; (2) `cards_generate/approve`; (3) `answers_ask/add_user`, then `answers_extract/review/correct`, + `hint` (Analog Circuits) and rubric-based `essay_feedback` (Western Philosophy); (4) `lecture_find` (FTS5) and `card_explain`; (5) optional Anki export. Whatever is not done by the end of v0.5 rolls into the next version without changing the order. The v3 rule still applies that none of this may eat into v1.0 thinking-diagnosis time.
+**Priority order** (The user decides scope as she goes): v3's v0.5 priorities stay as they are (study mode / briefing / calendar / search, then late-night reminders and forced blocking, then the Dispatcher MVP). Within the `study` server, build in this order: (1) `attempts` schema + review loop with SM-2 + `cards_add` + `study_status`; (2) `cards_generate/approve`; (3) `answers_ask/add_user`, then `answers_extract/review/correct`, + `hint` (Analog Circuits) and rubric-based `essay_feedback` (Western Philosophy); (4) `lecture_find` (FTS5) and `card_explain`; (5) optional Anki export. Whatever is not done by the end of v0.5 rolls into the next version without changing the order. The v3 rule still applies that none of this may eat into v1.0 thinking-diagnosis time.
 
 ## 7. Verdicts on the narrower challenges
 
-- **DeepTutor on the always-on Linux box (challenge 4): No, not in v0.5 or v1.0.** It would need a Mac→box network path (Tailscale or similar), auth in front of an API that has no MCP surface, TLS, and Oxford notes stored on a third machine with its own backups and patching. It would also run a repo that had a credential incident on 2026-11-20. That's at least 2–3 days of ops work with no learning payoff for v1.0, for features (mastery, deep solve) that §3 defers anyway. Revisit only if a future multi-course v1.x needs heavy RAG and the self-built harness already runs on that box.
+- **DeepTutor on the always-on Linux box (challenge 4): No, not in v0.5 or v1.0.** It would need a Mac→box network path (Tailscale or similar), auth in front of an API that has no MCP surface, TLS, and university notes stored on a third machine with its own backups and patching. It would also run a repo that had a credential incident on 2026-11-20. That's at least 2–3 days of ops work with no learning payoff for v1.0, for features (mastery, deep solve) that §3 defers anyway. Revisit only if a future multi-course v1.x needs heavy RAG and the self-built harness already runs on that box.
 - **Supply chain, copying vs pip (challenge 7):** I read the ~30 lines of `schedule()` in full and retype them, so the copy contains only arithmetic I've inspected, with no imports, network or file I/O. That carries essentially no supply-chain risk. `pip install deeptutor` would instead run its code with my credentials and pull a large transitive tree (and PyMuPDF/AGPL in `[full]`). **Don't pip-install it.** Keep the Apache-2.0 attribution in a header plus `THIRD_PARTY_NOTICES.md`. Caveat: my local checkout is shallow, so I couldn't check whether `scheduler.py` was touched by the incident commits. That doesn't matter for retyped arithmetic, but **don't copy any file wholesale without reading it**.
 - **Anki export (challenge 6), updated [V]:** `deeptutor/notes/anki_export.py`'s `markdown_to_anki_html` docstring (~l.73) says `$…$`/`$$…$$` become MathJax `\(…\)`/`\[…\]`. The code (~l.104–106) stashes `\[…\]` for block math and `\(…\)` for inline math, with HTML escaping inside. So **store cards in `$…$` and convert on export**, following that approach.
 
@@ -276,20 +276,20 @@ criteria:
 - Claude PDF support [V]: max request 128 MB; **600 pages per request (100 when context < 1M tokens)**; each page goes in as extracted text + an image; 1,500–3,000 text tokens + ≤1,568 image tokens per page; dense PDFs can hit context before the page limit. Haiku 4.5, Sonnet/Opus 4.6+ and the 5-family are supported. https://platform.claude.com/docs/en/build-with-claude/pdf-support
 - Gemini document processing [V]: **≤1,000 pages per PDF, ≤50 MB per file** (inline or Files API); pages rendered to images plus embedded text at no extra charge; ~280/560/1,120 tokens per page (low/medium-default/high) on Gemini 3/4, 258 on 2.5; Files API storage 48 h; slicing bills only the pages you send. https://aistudio.google.com/docs/document-processing (redirected from ai.google.dev/gemini-api/docs/document-processing)
 - DeepTutor [V, source]: `services/practice/scheduler.py` (60 lines, SM-2-style cold-start, again/hard/good/easy); `notes/anki_export.py` MathJax conversion as above; no MCP server; `agents/question/pipeline.py` 2,340 lines (so don't vendor it).
-- v3 [V]: §7.1 quiet in study mode and try-first; §10.1 one-course pilot (Kimi has since chosen two: Analog Circuits and Western Philosophy); §10.3 weeks 7–8 also hold priority-2 work and the study plan runs in parallel.
-- Unverified: all RAM and latency numbers; card quality on Kimi's actual notes; OLV LaTeX rendering; OLV turn ids; current per-token prices (check the pricing pages before setting the §8.4 cost cap).
+- v3 [V]: §7.1 quiet in study mode and try-first; §10.1 one-course pilot (The user has since chosen two: Analog Circuits and Western Philosophy); §10.3 weeks 7–8 also hold priority-2 work and the study plan runs in parallel.
+- Unverified: all RAM and latency numbers; card quality on the user's actual notes; OLV LaTeX rendering; OLV turn ids; current per-token prices (check the pricing pages before setting the §8.4 cost cap).
 
-## 9. Open questions for Kimi
+## 9. Open questions for the user
 
 1. ~~Which pilot course?~~ **Answered:** Analog Circuits and Western Philosophy. Still open: what format are the notes for each (typed PDF, scanned slides, handwritten), and roughly how many pages and lectures?
 2. ~~May lecture PDFs be uploaded?~~ **Answered: yes**, the school allows it.
 3. ~~Default provider?~~ **Answered:** Gemini default, Anthropic API allowed for now. Still open: monthly cost cap for `study`, and which model ids to pin.
-4. Scheduler: **default is Amadeus** (Kimi doesn't use Anki yet). Still open: whether she wants the optional Anki export for phone review at all.
+4. Scheduler: **default is Amadeus** (The user doesn't use Anki yet). Still open: whether she wants the optional Anki export for phone review at all.
 5. Daily caps: new cards per day, review proposals per day, and whether those proposals share the Gatekeeper's reminder cap.
-6. ~~Official solutions / who enters answers?~~ **Answered:** final answers only. Amadeus first asks whether Kimi has her own answers or answer files (`user_provided`, highest priority); only if not does the AI extract them from the sheet PDFs (§5.2). Still open: in what form her own answers usually are (handwritten photos, typed notes, PDFs), and for extraction where the answers sit (same PDF as the questions, a separate answer sheet, or an end-of-book page), and how many extracted answers per sheet Kimi wants to spot-check (e.g. all flagged plus a random 20%).
+6. ~~Official solutions / who enters answers?~~ **Answered:** final answers only. Amadeus first asks whether the user has her own answers or answer files (`user_provided`, highest priority); only if not does the AI extract them from the sheet PDFs (§5.2). Still open: in what form her own answers usually are (handwritten photos, typed notes, PDFs), and for extraction where the answers sit (same PDF as the questions, a separate answer sheet, or an end-of-book page), and how many extracted answers per sheet the user wants to spot-check (e.g. all flagged plus a random 20%).
 7. Should answer text (and later audio) go into `attempts` from day one, or text only?
 8. Western Philosophy: do the sheets have any official answers at all (e.g. model points or reading lists), or only essay questions? If none, hints for that course use notes only and level 4 says there is no official answer.
-9. ~~Essay feedback rubric?~~ **Answered:** rubric-based, default rubric in `config/rubrics/western-philosophy.yaml` (§5.3). Still open: can Kimi get her tutor's rubric or marking criteria to replace the default, and is a 4-level scale right?
+9. ~~Essay feedback rubric?~~ **Answered:** rubric-based, default rubric in `config/rubrics/western-philosophy.yaml` (§5.3). Still open: can the user get her tutor's rubric or marking criteria to replace the default, and is a 4-level scale right?
 10. Analog Circuits: tolerance for numeric answer matching (e.g. ±2%, or by significant figures), and whether component values in diagrams are reliably legible in the PDFs.
 11. ~~Should Amadeus ask about her own answers once per sheet, or per question?~~ **Answered: once per sheet.**
 
@@ -312,7 +312,7 @@ Points where the orchestrator disagreed with Claude's round-2 draft, and the out
 | Point | Round-2 position | Challenge | Outcome |
 |---|---|---|---|
 | Retrieval | pypdf chunks + cloud embeddings + hybrid search | One or two courses need no vectors; pypdf mangles STEM equations | Conceded: lecture map + optional FTS5 + native PDF pages to Gemini/Claude |
-| Effort | 5-7 days | Kimi is learning Python in parallel; weeks 7-8 hold priority-2 work | Conceded: minimum slice 4.5-6 days, all items 8-10.5 days (§6 now gives a neutral priority order) |
+| Effort | 5-7 days | the user is learning Python in parallel; weeks 7-8 hold priority-2 work | Conceded: minimum slice 4.5-6 days, all items 8-10.5 days (§6 now gives a neutral priority order) |
 | DeepTutor on the Linux box | "Maybe, on another machine" | Needs a clear verdict | Clear no for v0.5 and v1.0 |
 | Hints | Offered after a silence timeout | That is push, against study-mode quiet | Pull-only; the server has no timers |
 | Grading | LLM proposes a rating per card | Unnecessary cost and voice latency | Pure-code grading; LLM explanation only on request |
@@ -321,7 +321,7 @@ Points where the orchestrator disagreed with Claude's round-2 draft, and the out
 Still open between the orchestrator and Claude: Claude keeps FTS5 as an optional week 9-10 item; hint latency (estimated 2-6 s) is unmeasured.
 
 Additional points (orchestrator and Codex general advice):
-- **Language mismatch.** Kimi talks to Amadeus mostly in Chinese while the notes are English. SQLite FTS5's default tokenizer does nothing useful for Chinese queries, so `lecture_find` should let the LLM translate the query to English keywords first, or match against the hand-written English `topics` in `lectures.yaml`.
-- **ASR correction before logging.** Technical terms are often misrecognised; let Kimi say "no, I said ..." before an answer is stored in `attempts`.
+- **Language mismatch.** The user talks to Amadeus mostly in Chinese while the notes are English. SQLite FTS5's default tokenizer does nothing useful for Chinese queries, so `lecture_find` should let the LLM translate the query to English keywords first, or match against the hand-written English `topics` in `lectures.yaml`.
+- **ASR correction before logging.** Technical terms are often misrecognised; let the user say "no, I said ..." before an answer is stored in `attempts`.
 - **Voice commands for review:** repeat, slower, skip, show on screen, stop; resume an interrupted review session; fail gracefully when offline (review loop works offline because grading is pure code; generation and hints do not).
 - **Measure before committing:** in week 7, measure the `study` process RSS, one 25-page Gemini call's latency and cost, and OLV's LaTeX rendering in the bubble.

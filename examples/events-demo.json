@@ -1,5 +1,5 @@
 {
-  "description": "Morning before a lecture: a calendar reminder, a timer, Kimi talking, then Focus mode blocks a later timer.",
+  "description": "Morning before a lecture: a calendar reminder, a timer, the user talking, then Focus mode blocks a later timer.",
   "start": "2026-12-01T08:40:00+00:00",
   "end": "2026-12-01T10:30:00+00:00",
   "tick_s": 15,

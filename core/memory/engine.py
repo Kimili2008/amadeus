@@ -34,7 +34,7 @@ from zoneinfo import ZoneInfo
 
 from core.actions import ActionAudit
 from core.clock import Clock
-from core.llm.base import ChatMessage, LLMClient
+from core.llm.base import ChatMessage, LLMClient, LLMError
 from core.memory.rules import (is_secret, is_sensitive_topic, match_command, prefilter, route, strip_greeting,
                                worth_recording)  # fmt: skip
 from core.memory.store import (DAY_FILE, NEAR_CAP, WRITABLE, MemoryFile, MemoryStore, StoreError, StoreFull,
@@ -43,6 +43,9 @@ from core.memory.store import (DAY_FILE, NEAR_CAP, WRITABLE, MemoryFile, MemoryS
 BLOCK_CHARS = 5000          # about 1,500 tokens for mixed English / Japanese / Chinese text
 MAX_MATCHED = 3
 RECENT_TURNS = 3
+RECAP_TURNS = 20            # AUTOFIX: recent conversation re-sent with the memory block (chat history may be empty)
+RECAP_HOURS = 4
+RECAP_CHARS = 2800
 MAX_LINE = 200
 MAX_PASS_CHANGES = 12
 PASS_TRANSCRIPT_CHARS = 12000
@@ -79,7 +82,9 @@ Return ONE JSON object:
   {"kind": "none"}   anything else, including "don't forget to drink water" said about something else, or a general
         question about how memory works.
 You get the previous turns for context: a short reply after a question about what to forget names the thing to forget.
-Never invent ids. Keep a fact short, but never drop what the user asked to keep."""
+Never invent ids. Keep a fact short, but never drop what the user asked to keep. A fact about a person keeps who
+they are to the user (close friend, sister, flatmate, supervisor) together with the detail. When the message is only
+"remember this", take the fact from the previous turns."""
 
 
 class _Interp:
@@ -105,6 +110,7 @@ Keep only two kinds of things, both stated by the USER themself:
 - dated near-term plans or events (to plans.md, with "until").
 Rules:
 - Each line: English, third person about "the user", under 20 words, WITHOUT any [tag].
+- A fact about a person keeps their relationship to the user (close friend, sister, supervisor) in the same line.
 - Resolve relative dates ("Friday", "next week", "tomorrow") to an absolute date using the time shown before
   each USER line and the time zone stated at the top. "Friday" means the next Friday on or after that turn's date.
   Write the absolute date in the line, e.g. "The user plans to go grocery shopping on Friday 2026-12-11."
@@ -123,12 +129,31 @@ file: profile.md (who the user is: studies, routines, facts about them), prefere
   companion to behave), plans.md (a dated near-term plan or event), people/<slug>.md, courses/<slug>.md,
   projects/<slug>.md (slug: lowercase letters, digits, - or _).
 line: a concise English fact in the third person about "the user", under 20 words, WITHOUT any [tag].
-  Keep names, times and places; add nothing the user did not say.
+  Keep names, times and places, and who a person is to the user (close friend, sister, supervisor); add nothing the
+  user did not say. If the words are only "remember this", take the fact from the recent conversation given below.
 until: only for plans.md: the last local date the plan matters, else null. Resolve relative dates ("Friday",
   "tomorrow", "next week") from today's date below; "Friday" means the next Friday on or after today. Write the
   absolute date in the line too."""
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+RELATIVE_DATES_HINT = (
+    'Resolve relative words such as tomorrow, the day after tomorrow, this weekend, this week and next Monday using '
+    'the "Relative dates" line above and the dated plans; answer from the plans even if the plan is written with a '
+    "weekday or date instead of the relative word."
+)
+
+
+def relative_dates_line(today: date) -> str:
+    """One line mapping relative words onto concrete dates (Monday..Sunday weeks). Pure; computed fresh every turn."""
+
+    def fmt(d: date) -> str:
+        return f"{DAYS[d.weekday()]} {d.isoformat()}"
+
+    one, two = today + timedelta(days=1), today + timedelta(days=2)
+    rest = [today + timedelta(days=i) for i in range(3, 7 - today.weekday())]
+    out = f"Relative dates: today = {fmt(today)}; tomorrow = {fmt(one)}; the day after tomorrow = {fmt(two)}"
+    out += "; rest of this week: " + (", ".join(fmt(d) for d in rest) if rest else "none")
+    return out + f"; next Monday = {fmt(today + timedelta(days=7 - today.weekday()))}"
 PLANS = "plans.md"
 PLAN_LINES = 8
 PLAN_CHARS = 900
@@ -191,7 +216,9 @@ class MemoryFlow:
         self.tx_dir = self.store.root / ".transcripts"
         self.state_path = self.store.root / ".state.json"
         self._state = self._load_state()
-        self._fail: dict[str, Any] = {"n": 0, "next": None, "batch": None}
+        # the failure count survives a core restart (kept in .state.json), so a bad batch is skipped across restarts
+        sf = self._state["fail"]
+        self._fail: dict[str, Any] = {"n": int(sf.get("n") or 0), "next": None, "batch": sf.get("batch")}
         self._compact_tried: dict[str, int] = {}          # MEMFIX4: file -> size at the last attempt that left it big
 
     # --- state ------------------------------------------------------------------------------------
@@ -203,10 +230,11 @@ class MemoryFlow:
                 done = d.get("tx_done") if isinstance(d.get("tx_done"), dict) else {}
                 return {"pass_upto": d.get("pass_upto"), "summarized": list(d.get("summarized") or []),
                         "last_pass": d.get("last_pass"),
+                        "fail": d["fail"] if isinstance(d.get("fail"), dict) else {},
                         "tx_done": {str(k): int(v) for k, v in done.items() if isinstance(v, int)}}  # fmt: skip
         except (OSError, ValueError):
             pass
-        return {"pass_upto": None, "summarized": [], "last_pass": None, "tx_done": {}}
+        return {"pass_upto": None, "summarized": [], "last_pass": None, "fail": {}, "tx_done": {}}
 
     def _save_state(self) -> None:
         _atomic_write(self.state_path, json.dumps(self._state, ensure_ascii=False, indent=1))
@@ -295,6 +323,32 @@ class MemoryFlow:
         keep = set(self._tx_files())       # forget counts of files that no longer exist
         self._state["tx_done"] = {k: v for k, v in self._state["tx_done"].items() if k in keep}
 
+    def _recent_turns(self) -> list[dict[str, Any]]:
+        """The last RECAP_TURNS turns with a user line that are at most RECAP_HOURS old."""
+        now = self.clock.now()
+        out = []
+        for t in self._turns_since(None):
+            try:
+                age = (now - datetime.fromisoformat(str(t.get("ts")))).total_seconds()
+            except (TypeError, ValueError):
+                continue
+            if 0 <= age <= RECAP_HOURS * 3600 and str(t.get("user") or "").strip():
+                out.append(t)
+        return out[-RECAP_TURNS:]
+
+    def _recap(self) -> str:
+        """Recent conversation for a chat whose own history was reset (OLV starts empty): bounded, newest kept."""
+        lines = []
+        for t in self._recent_turns():
+            lt = self._turn_time(t.get("ts"))
+            user = " ".join(str(t.get("user")).split())[:200]
+            lines.append(f"- {lt:%H:%M} user: {user} | you: {_slim_reply(t.get('reply', ''), 100)}" if lt else f"- user: {user}")
+        while lines and sum(len(x) + 1 for x in lines) > RECAP_CHARS:
+            lines.pop(0)
+        if not lines:
+            return ""
+        return "### Recent conversation (earlier today; your chat history may not show it)\n" + "\n".join(lines)
+
     def _last_turn_at(self) -> datetime | None:
         turns = self._turns_since(None)
         if not turns:
@@ -328,6 +382,10 @@ class MemoryFlow:
         note = res.get("note", "")
         user_turn = bool(text) and body.get("proactive") is not True   # proactive turns: no claim section
         block = self.block(text + " " + recent, status=self._status_line(res) if user_turn else "", note=note)
+        recap = self._recap() if text or body.get("proactive") is True else ""
+        if recap:
+            block = f"{block}\n\n{recap}" if block else recap
+        self._log(f"memory: block built ({len(block)} chars)" if block else "memory: block empty")
         return {"text": block, "note": note, "command": res.get("kind")}
 
     @staticmethod
@@ -475,7 +533,8 @@ class MemoryFlow:
         except (OSError, StoreError):
             return ""
         by = {f.path: f for f in files}
-        parts = [BLOCK_HEADER]
+        # Recomputed every turn from the configured zone; sits right after the header so truncation never cuts it.
+        parts = [BLOCK_HEADER + "\n" + relative_dates_line(self._today()) + "\n" + RELATIVE_DATES_HINT]
         for core_file in ("profile.md", "preferences.md"):
             f = by.get(core_file)
             if f and f.lines:
@@ -583,13 +642,17 @@ class MemoryFlow:
             lines = "\n".join(f"- {x}" for _, x in removed[:8])
             return {"ok": True, "removed": removed, "deleted": [x for _, x in removed], "note": "## Memory command\nThe user asked you to forget "
                     f"\"{arg[:80]}\". These notes were deleted:\n{lines}\nConfirm in one short line and say what you removed."}
+        # Recall never restricts the answer to literal hits: the full memory block is in the prompt every turn
+        # and the model decides what is relevant (dates like "tomorrow" never literally match a stored line).
         hits = self.store.search(arg)
+        head = ("## Memory command\nThe user asked what you remember about "
+                f"\"{arg[:80]}\". Answer from your whole memory above (including plans and dates such as "
+                "tomorrow or this week), in your own words, briefly. Say you have nothing recorded only if your "
+                "memory really has nothing about it.")
         if not hits:
-            return {"ok": True, "hits": [], "note": "## Memory command\nThe user asked what you remember about "
-                    f"\"{arg[:80]}\". Nothing is stored about it. Say so honestly in one short line."}
+            return {"ok": True, "hits": [], "note": head}
         lines = "\n".join(f"- ({f}) {x}" for f, x in hits[:10])
-        return {"ok": True, "hits": hits, "note": "## Memory command\nThe user asked what you remember about "
-                f"\"{arg[:80]}\". Answer from these notes only (in your own words, briefly):\n{lines}"}
+        return {"ok": True, "hits": hits, "note": head + f"\nPossibly relevant notes (hints only, not the full list):\n{lines}"}
 
     def _remember(self, arg: str) -> dict[str, Any]:
         """An explicit "remember": one note, or (MEMFIX4) several for a long request. The note for this turn says
@@ -667,6 +730,9 @@ class MemoryFlow:
             return None
         today = self._today()
         user = f"Today: {DAYS[today.weekday()]} {today.isoformat()} ({_tz_name(self.tz)})\n\nThe user's words:\n{arg}"
+        recent = self._recent_turns()[-(HISTORY_TURNS + 2):]
+        if recent:
+            user += "\n\nRecent conversation (context only):\n" + "\n".join(f"USER: {str(t.get('user'))[:300]}" for t in recent)
         try:
             resp = self.llm.complete([ChatMessage("system", NORMALIZE_PROMPT), ChatMessage("user", user)],
                                      json_mode=True, max_tokens=_tokens_for(arg), temperature=0.0)  # fmt: skip
@@ -791,20 +857,27 @@ class MemoryFlow:
         msgs = [ChatMessage("system", WRITE_PASS_PROMPT),
                 ChatMessage("user", f"{head}\n\nExisting memory:\n{existing or '(empty)'}\n\nConversation:\n{convo}")]
         last_ts = batch_turns[-1].get("ts")
-        batch = f"{name}#{end}"
+        batch = f"{name}#{end - len(batch_turns)}"   # keyed by the batch START: `end` grows as new turns arrive
         last_at = self._turn_time(turns[-1].get("ts"))
         turn_day = last_at.date() if last_at else today
         resp: Any = None
         try:
-            resp = self.llm.complete(msgs, json_mode=True, max_tokens=2000, temperature=0.0)
+            try:
+                resp = self.llm.complete(msgs, json_mode=True, max_tokens=2000, temperature=0.0)
+            except ValueError as exc:   # the provider body was not even JSON (json_mode / gateway quirk): ask without it
+                self._log(f"memory: write pass call undecodable ({type(exc).__name__}); retrying without json_mode")
+                resp = self.llm.complete(msgs, json_mode=False, max_tokens=2000, temperature=0.0)
             data = _json(resp.text)
         except Exception as exc:  # noqa: BLE001 - network / provider: back off, try again later
             self._log(f"memory: write pass failed ({self._fail_detail(exc, resp)})")
-            self._note_failure(batch, len(turns), parse=isinstance(exc, ValueError), mark=(name, end, last_ts))
+            # an unreadable or empty answer repeats for the same batch; a network error says nothing about the batch
+            bad = isinstance(exc, ValueError) or (isinstance(exc, LLMError) and ("empty" in str(exc) or "no choices" in str(exc)))
+            self._note_failure(batch, len(turns), parse=bad, mark=(name, end, last_ts))
             return []
         changes = data.get("changes") if isinstance(data, dict) else data if isinstance(data, list) else []
         applied = self.apply_changes(changes if isinstance(changes, list) else [], turn_day)
         self._fail = {"n": 0, "next": None, "batch": None}
+        self._state["fail"] = {}
         self._mark_done(name, end, last_ts)
         self._state["last_pass"] = self.clock.now().isoformat()
         self._save_state()
@@ -814,6 +887,8 @@ class MemoryFlow:
     def _fail_detail(self, exc: BaseException, resp: Any) -> str:
         text = getattr(resp, "text", None)
         d = f"{type(exc).__name__}, finish_reason={getattr(resp, 'finish_reason', None)}"
+        if isinstance(exc, (ValueError, LLMError)):   # parse errors carry no secrets; provider / network ones might
+            d += f", msg={str(exc)[:100]!r}"
         if isinstance(text, str):
             d += f", len={len(text)}, head={text[:120]!r}, tail={text[-120:]!r}"
         return d
@@ -824,14 +899,17 @@ class MemoryFlow:
             f["n"] = 0
         f["batch"] = batch
         f["n"] += 1
+        self._state["fail"] = {"batch": batch, "n": f["n"]}
         if parse and f["n"] >= 3:
             if mark is not None:
                 self._mark_done(*mark)
+            self._state["fail"] = {}
             self._save_state()
-            self._log(f"memory: skipped {n_turns} turns (unparseable after 3 tries)")
+            self._log(f"memory: skipped batch {batch} ({n_turns} turns, unusable model answer after 3 tries)")
             self._fail = {"n": 0, "next": None, "batch": None}
             return
         f["next"] = self.clock.now() + timedelta(seconds=BACKOFF_S[min(f["n"], len(BACKOFF_S)) - 1])
+        self._save_state()
 
     def _retry_in_s(self) -> int:
         nxt = self._fail["next"]

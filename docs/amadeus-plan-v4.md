@@ -5,7 +5,7 @@ Revision date: 2026-12-05 · Supersedes: v3 (`amadeus-plan-v3.md`, 2026-12-01), 
 > **Reading conventions**
 > - v4 records a change of direction: Amadeus moves from a personal fan project to a **product for students**, with the Steins;Gate theme turned into an optional plugin. Sections that v4 does not rewrite stay in force from v3 and are cited as "v3 §n".
 > - Facts about external products (Steam, Live2D, desktop frameworks) were checked on the web on 2026-12-05; the URL follows each claim and is repeated in §14.
-> - Status lines ("built", "tested") describe Kimi's Mac as of 2026-12-05.
+> - Status lines ("built", "tested") describe the user's Mac as of 2026-12-05.
 
 ---
 
@@ -23,7 +23,7 @@ Revision date: 2026-12-05 · Supersedes: v3 (`amadeus-plan-v3.md`, 2026-12-01), 
 
 | Item | v3 | v4 | Where |
 |---|---|---|---|
-| Audience | Kimi only, fan project | Students; Kimi is user zero | §2 |
+| Audience | the user only, fan project | Students; the user is user zero | §2 |
 | Version plan | v0.1 → v0.5 (incl. Dispatcher) → v1.0 | v0.1 → v0.5 (no Dispatcher) → **v0.8 own core + plugins** → v1.0 student beta → v1.x public release | §13 |
 | Brain | OLV until after v0.5, then own harness | Own core is the v0.8 main line; OLV kept only as a fallback until milestone 8.5 | §4 |
 | UI | OLV frontend `amadeus-ui` inside the app's WKWebView | The app's own web UI, styled only through theme variables | §4.3 |
@@ -39,7 +39,7 @@ Revision date: 2026-12-05 · Supersedes: v3 (`amadeus-plan-v3.md`, 2026-12-01), 
 
 ## 2. Product and goals
 
-- **Who it is for.** First: university students in maths-heavy subjects who study on their own Mac and get distracted easily. Later: secondary-school and exam students, and other subjects (they need their own diagnosis design).
+- **Who it is for.** First: University students in maths-heavy subjects who study on their own Mac and get distracted easily. Later: secondary-school and exam students, and other subjects (they need their own diagnosis design).
 - **What makes it different.** Chat assistants start from zero each time and answer only the question in front of them. Focus apps only block. Amadeus keeps a long-term picture of the student's courses, homework and solving habits, points out repeated thinking errors, and combines blocking, reminders, calendar and tutoring in one character.
 - **Killer feature.** Memory that measurably improves learning: thinking diagnosis feeding a learning record that changes what the companion does next time (§8). "Feels human" means consistent, remembers, cares without nagging; it serves learning and is not a goal on its own.
 - **Core vs plugin.** The core decides **what happens**; a plugin decides **how it looks and sounds** (§5). Switching plugins never changes features or user data.
@@ -76,7 +76,7 @@ Revision date: 2026-12-05 · Supersedes: v3 (`amadeus-plan-v3.md`, 2026-12-01), 
 
 ### 3.3 v0.5 close-out
 
-Done: late-night calls tested on 2026-12-06 (call 2 rang at the planned 00:16:43 and was answered), idle speech default 1 hour, `macapp/` synced. Remaining: study-to-sleep hand-over test, reboot during a lock, a v0.5 close-out note. By Kimi's decision M2 (briefing, calendar writes) and M4 (Dispatcher) are not part of v0.5. Clickable search sources move to the v0.8 UI.
+Done: late-night calls tested on 2026-12-06 (call 2 rang at the planned 00:16:43 and was answered), idle speech default 1 hour, `macapp/` synced. Remaining: study-to-sleep hand-over test, reboot during a lock, a v0.5 close-out note. By the user's decision M2 (briefing, calendar writes) and M4 (Dispatcher) are not part of v0.5. Clickable search sources move to the v0.8 UI.
 
 ---
 
@@ -103,14 +103,14 @@ Done: late-night calls tested on 2026-12-06 (call 2 rang at the planned 00:16:43
 - One process, the existing `core/` package grown into the brain. It owns the conversation loop that OLV's `basic_memory_agent` owns today.
 - **Context assembly per turn:** persona (from the active plugin), memory block (§6), agenda, lock and study state, recent turns. Each block has a token cap.
 - **Tool calls** come back in the model's structured output; at most 3 tool steps per turn to keep voice replies fast (§7).
-- **Model:** stays on OpenRouter (currently gemini flash-lite) behind the existing pluggable LLM layer; no stronger model for multi-tool turns until Kimi agrees.
+- **Model:** stays on OpenRouter (currently gemini flash-lite) behind the existing pluggable LLM layer; no stronger model for multi-tool turns until the user agrees.
 - Existing flows (study, locks, calls, search, agenda) are **moved, not rewritten**.
 
 ### 4.3 UI
 
 - The web UI moves out of the OLV frontend into the app bundle. Every colour, font, radius and the phone-shell look come from theme variables supplied by the active plugin.
 - Default look: light, generous spacing, rounded, system fonts, close to Apple's own apps and the Claude app. The current B "Phone LCD" look becomes the Steins;Gate plugin's theme.
-- Mockups first for every screen (main window, mini window, lock card, call), approved by Kimi before code.
+- Mockups first for every screen (main window, mini window, lock card, call), approved by the user before code.
 
 ### 4.4 Voice pipeline (milestone 8.5)
 
@@ -146,7 +146,7 @@ Rules: the core validates every manifest; persona rules apply on top of, never i
 
 ## 6. Long-term memory (milestone 8.1)
 
-Specified in `MEMORY-TOOLS-PROPOSAL.md` §2 and approved by Kimi on 2026-12-05. Summary:
+Specified in `MEMORY-TOOLS-PROPOSAL.md` §2 and approved by the user on 2026-12-05. Summary:
 
 - **Storage:** Markdown files under `data/memory/` (gitignored), one subject per file (`profile.md`, `preferences.md`, `people/`, `courses/`, `projects/`, `days/`), each with a one-line description and aliases.
 - **Writing:** explicit "remember" / "forget" at once; an automatic pass after 10 quiet minutes that keeps only facts the user stated and that will still matter in a month; a daily summary from the audit log. Never stored: passwords, card or ID numbers; sensitive details only on an explicit "remember".
@@ -165,7 +165,7 @@ Specified in `MEMORY-TOOLS-PROPOSAL.md` §3. v3 §5 (file sandbox, delete = Tras
 | confirm | confirm card first | calendar.add, blocklist.add (from the next lock), file.move / trash, note.write, dispatch.task |
 | forbidden | refused and logged | outside allowed folders, permanent delete, emptying the Trash, ending a lock, messaging other people, payments |
 
-- **Allowed folders (Kimi, 2026-12-05):** Desktop, Downloads, the Amadeus workspace, the course materials folder.
+- **Allowed folders (The user, 2026-12-05):** Desktop, Downloads, the Amadeus workspace, the course materials folder.
 - **Untrusted-content rule:** in a turn that read web pages, files or task output, a confirm-tier call needs a click, not voice.
 - **No raw shell** for the voice model. Running commands goes through the Dispatcher (§11).
 
@@ -177,7 +177,7 @@ The v3 §10.1 design is kept in full: think-aloud recordings plus photos of hand
 
 v4 changes only the plan around it:
 
-1. **Calibration first (1.1):** 20-30 problems Kimi has already judged, to check that the model's reading of a solving process matches hers; freeze the first category table.
+1. **Calibration first (1.1):** 20-30 problems the user has already judged, to check that the model's reading of a solving process matches hers; freeze the first category table.
 2. **Self-test (1.2):** one course (engineering maths) for 4-8 weeks. **Success measure:** the most common metacognitive problems become less frequent (this replaces "error recurrence rate", which is too narrow and too early).
 3. **Memory link:** every diagnosis is written to the learning record (§6), so the next session can warn before the same habit appears again.
 
@@ -197,7 +197,7 @@ v4 changes only the plan around it:
 - The Steam Direct fee is $100 per app, recoupable ([Steamworks](https://partner.steamgames.com/doc/gettingstarted/appfee)); Valve's standard share is 30% ([Summer Engine](https://www.summerengine.com/blog/how-to-publish-game-on-steam)).
 - Plugins via Steam Workshop use the `ISteamUGC` API of the Steamworks SDK, which supports applications as well as games ([Workshop implementation guide](https://partner.steamgames.com/doc/features/workshop/implementation)). Local import comes first; the Workshop opens later.
 - A comparable model exists: Desktop Mate is free with an original default character and sells character add-ons ([Steam](https://store.steampowered.com/app/3301060/Desktop_Mate/)).
-- Business model (Kimi, 2026-12-05): free quota plus subscription. Per-user daily cloud cost is measured before v1.0.
+- Business model (The user, 2026-12-05): free quota plus subscription. Per-user daily cloud cost is measured before v1.0.
 
 ### 9.3 Live2D
 
@@ -249,7 +249,7 @@ Moved from v0.5 to **v1.x**. The v3 §6 design is unchanged: Claude Code worker 
 | Version | Definition | Contents | Gate | Rough time |
 |---|---|---|---|---|
 | v0.1 | Moves and talks (fan build) | OLV + Kurisu | Done | Done |
-| v0.5 | Kimi's own life secretary | Study and sleep locks, calls, late-night calls, calendar read, search | Late-night calls, hand-over and reboot tests pass | Within 1 week |
+| v0.5 | the user's own life secretary | Study and sleep locks, calls, late-night calls, calendar read, search | Late-night calls, hand-over and reboot tests pass | Within 1 week |
 | v0.8 | Own core + plugins | 8.1 memory · 8.2 mockups, plugin format, core design · 8.3 own core with tools and permissions · 8.4 UI out of OLV, default and Steins;Gate plugins · 8.5 voice without OLV | Everything works without OLV's brain; switching plugins changes no feature or data | About 6-10 weeks |
 | v1.0 | Student beta | 1.1 diagnosis calibration · 1.2 diagnosis self-test · 1.3 startup briefing · 1.4 Mac package · 1.5 name, Steam "coming soon" page, 5-10 student beta | Most common metacognitive problems decrease; a student installs in 10 minutes | About one term |
 | v1.x | Public release | Steam (Mac), subscription, Workshop, Windows, Dispatcher | To be set | To be set |
@@ -258,7 +258,7 @@ Moved from v0.5 to **v1.x**. The v3 §6 design is unchanged: Claude Code worker 
 
 **Learning alongside v0.8:** the study plan in v3 §10.3 (revised 2026-12-05: MCP, streaming, context, errors, permissions, evaluation, weekly deliverables) and [`harness-topic-list.md`](harness-topic-list.md) cover what the own core needs; work through the matching topics before each milestone.
 
-Working method: Claude Code implements each milestone from a brief in an interactive session; the coordinator writes designs, briefs and reviews; Kimi tests and decides. Every milestone ends with a manual test document and a commit.
+Working method: Claude Code implements each milestone from a brief in an interactive session; the coordinator writes designs, briefs and reviews; the user tests and decides. Every milestone ends with a manual test document and a commit.
 
 ---
 

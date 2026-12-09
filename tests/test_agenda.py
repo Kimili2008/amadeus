@@ -287,7 +287,7 @@ def test_agenda_cache_ttl_and_failure() -> None:
 def test_augment_system_and_with_agenda(monkeypatch) -> None:
     cache = agenda_context.AgendaCache(fetch=lambda u, t: {"text": "Today: lab 14:00"}, now=Clock())
     out = agenda_context.augment_system("PERSONA", cache)
-    assert out.startswith("PERSONA\n\n## Kimi's schedule") and "Today: lab 14:00" in out and "task_done" in out
+    assert out.startswith("PERSONA\n\n## The user's schedule") and "Today: lab 14:00" in out and "task_done" in out
     down = agenda_context.AgendaCache(fetch=lambda u, t: (_ for _ in ()).throw(OSError()), now=Clock())
     assert agenda_context.augment_system("PERSONA", down) == "PERSONA"
 

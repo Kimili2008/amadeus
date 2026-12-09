@@ -46,7 +46,7 @@ class PersonaMeta(BaseModel):
 
     name: str
     assistant_name: str = "Amadeus"
-    user_name: str = "Kimi"
+    user_name: str = "The user"
     emotion_tags: list[str]
     reply_language: str = "zh-CN"
     max_sentences: int = Field(3, ge=1)

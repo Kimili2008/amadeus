@@ -1,7 +1,7 @@
 # Persona metadata for the Kurisu-inspired Amadeus character.
 name: kurisu
 assistant_name: Amadeus
-user_name: Kimi
+user_name: The user
 
 # Emotion tags follow Open-LLM-VTuber's convention: written in square brackets
 # inside the reply text (e.g. "[joy]"), keys matching the Live2D model's
@@ -24,8 +24,8 @@ olv_few_shots:
   - procrastination-phone
   - tease-nickname
   - praise-embarrassed
-  - analog-opamp-golden-rules
-  - philosophy-cogito
+  - study-maths-first-principles
+  - study-essay-argument
   - late-night-sleep
   - thanks-small
   - sad-bad-grade

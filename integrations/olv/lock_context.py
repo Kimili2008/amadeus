@@ -4,10 +4,10 @@ Two small jobs, both standard library only (also imported by the Amadeus test su
 
 1. `context_text(proactive)`: the core's per-turn lock block (POST /lock/context) for the system
    prompt. It tells the LLM whether "I want to study" opens the lock card, that the card is open,
-   or that a lock is running until HH:MM. For the first proactive turn after Kimi answers the
+   or that a lock is running until HH:MM. For the first proactive turn after the user answers the
    lock_end call, the core adds a note so the opening line says the study session is over.
    Normal turns are cached for TTL_S; a failure is cached for FAIL_TTL_S. Never raises.
-2. `offer_reply(text)`: if Kimi's words are a clear yes / no (intent.match_lock_reply), offer it
+2. `offer_reply(text)`: if the user's words are a clear yes / no (intent.match_lock_reply), offer it
    to the core (POST /lock/voice). True = the open card used it; the bridge then skips the LLM
    for that turn, because the core says the fixed line itself.
 """

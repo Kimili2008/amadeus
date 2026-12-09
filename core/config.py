@@ -5,11 +5,13 @@ from __future__ import annotations
 import re
 from datetime import time
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
+
+from core.tz import ConfigTimezoneSource, LiveZone, is_system, resolve_timezone
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "amadeus.yaml"
@@ -274,7 +276,11 @@ class MemoryConfig(_Strict):
 
 
 class AmadeusConfig(_Strict):
-    timezone: str = "Europe/London"
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    # `timezone:` in the YAML. "system" / "auto" = follow this Mac; or an explicit IANA name.
+    # Read it resolved via `.timezone`, and as a tzinfo via `.tz` (see core/tz.py).
+    tz_setting: str = Field("system", alias="timezone")
     paths: PathsConfig = Field(default_factory=PathsConfig)
     debounce: DebounceConfig = Field(default_factory=DebounceConfig)
     calendar: CalendarConfig = Field(default_factory=CalendarConfig)
@@ -294,10 +300,14 @@ class AmadeusConfig(_Strict):
     search: SearchConfig = Field(default_factory=SearchConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     base_dir: Path = Field(default=REPO_ROOT, exclude=True)
+    _source: Callable[[], str] | None = PrivateAttr(default=None)
+    _live: LiveZone | None = PrivateAttr(default=None)
 
-    @field_validator("timezone")
+    @field_validator("tz_setting")
     @classmethod
     def _tz(cls, value: str) -> str:
+        if is_system(value):
+            return "system"
         try:
             ZoneInfo(value)
         except (ZoneInfoNotFoundError, ValueError) as exc:
@@ -305,8 +315,22 @@ class AmadeusConfig(_Strict):
         return value
 
     @property
+    def timezone(self) -> str:
+        """The IANA zone in effect right now (follows the system zone / a changed config file)."""
+        return resolve_timezone(self._live_setting())
+
+    @property
     def tz(self) -> ZoneInfo:
-        return ZoneInfo(self.timezone)
+        """tzinfo for local time. Explicit zone and no config file: a plain ZoneInfo. Otherwise a live
+        zone that follows the system zone and edits to the config file's `timezone:` (no restart)."""
+        if self._live is None:
+            if self._source is None and not is_system(self.tz_setting):
+                return ZoneInfo(self.tz_setting)
+            self._live = LiveZone(self._live_setting)
+        return self._live
+
+    def _live_setting(self) -> str:
+        return self._source() if self._source is not None else self.tz_setting
 
     def resolve(self, path: str) -> Path:
         """Resolve a configured path relative to the project base directory."""
@@ -322,4 +346,7 @@ def load_config(path: str | Path | None = None, *, base_dir: Path | None = None)
         raise ValueError(f"{cfg_path}: top level must be a mapping")
     if base_dir is None:
         base_dir = cfg_path.resolve().parent.parent
-    return AmadeusConfig(**data, base_dir=base_dir)
+    cfg = AmadeusConfig(**data, base_dir=base_dir)
+    # watch the file so a changed `timezone:` (Settings, or a hand edit) applies without a restart
+    cfg._source = ConfigTimezoneSource(cfg_path, cfg.tz_setting)
+    return cfg

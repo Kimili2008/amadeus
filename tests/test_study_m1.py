@@ -153,7 +153,7 @@ def test_enter_sets_focus_shrinks_runs_shortcut_and_persists(tmp_path, log, cloc
     assert said == []  # success is never claimed aloud
     saved = json.loads((tmp_path / "state" / "study.json").read_text())
     assert saved["mode"] == "study" and saved["shrunk"] is True
-    # proactive speech blocked, Kimi's own speech still answered
+    # proactive speech blocked, the user's own speech still answered
     assert gk.evaluate(make_batch(make_event(EventKind.TIMER, clock.now(), label="x"))).reasons == (Reason.FOCUS_MODE,)
     assert gk.evaluate(make_batch(make_event(EventKind.USER_SPEECH, clock.now(), text="hi"))).allowed
     # entering again does not shrink twice (study notify is sent every time)

@@ -75,18 +75,18 @@ FAILED_LINE = (
 # Per-turn context for the conversation LLM (appended to the system prompt by the OLV bridge).
 CTX_AVAILABLE = (
     "## Study lock\n"
-    "Amadeus can lock distracting sites and apps while Kimi studies. When Kimi asks to study (the study "
+    "Amadeus can lock distracting sites and apps while the user studies. When the user asks to study (the study "
     "action), Amadeus opens the study lock card instead of starting study mode at once: 2 hours, until {hhmm}, "
-    "and it cannot be ended early. In that reply ask in one short line whether to lock; Kimi presses OK or "
+    "and it cannot be ended early. In that reply ask in one short line whether to lock; the user presses OK or "
     "says \"confirm\". Do not say that study mode or the lock has started."
 )
 CTX_CARD = (
     "## Study lock\n"
     "The study lock card is open now (2 hours, until {hhmm}; it cannot be ended early). Amadeus handles a clear "
-    "yes or no by itself. If Kimi's answer is unclear, ask again in one short line whether to lock. Never say "
+    "yes or no by itself. If the user's answer is unclear, ask again in one short line whether to lock. Never say "
     "the lock has started."
 )
-CTX_COUNTDOWN = "## Study lock\nThe study lock starts in a few seconds (until {hhmm}). Kimi can still say \"cancel\"."
+CTX_COUNTDOWN = "## Study lock\nThe study lock starts in a few seconds (until {hhmm}). The user can still say \"cancel\"."
 CTX_LOCKED = (
     "## Study lock\n"
     "A study lock is running until {hhmm} (about {minutes} min left). Distracting sites and apps are blocked. "
@@ -95,7 +95,7 @@ CTX_LOCKED = (
 # LOCKCALL: each call note starts with the one FACT the first sentence must carry, in one short sentence, with
 # times already formatted (local HH:MM) and minutes already counted, so the model does no arithmetic. The key
 # words of the reply language follow (escaped; the repository is ASCII only). The opening stays LLM-generated
-# (Kimi, 2026-12-06); `opening_contradicts()` only logs a first line that states the opposite.
+# (The user, 2026-12-06); `opening_contradicts()` only logs a first line that states the opposite.
 CALL_NOTE = (
     "## This turn is a phone call\n"
     "FACT: the 2-hour study lock has just ended. Everything is unblocked again.\n"
@@ -336,7 +336,7 @@ class LockFlow:
         self._set_phase("idle")
         self._audit("lock_declined", {"kind": "study", "via": via}, "declined", source="app")
         self._emit({"type": "lock_declined", "via": via})
-        # Kimi (2026-12-05): declining the card (CANCEL, "no", closed card, timeout) does nothing at all:
+        # The user (2026-12-05): declining the card (CANCEL, "no", closed card, timeout) does nothing at all:
         # no lock and no study mode. Only when the helper became unreachable does plain study mode start.
         if via != "unavailable" or body.get("study") is False:
             return {"ok": True, "study": False}

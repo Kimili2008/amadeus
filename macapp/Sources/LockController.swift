@@ -226,7 +226,7 @@ final class LockController {
 
     // MARK: the card
 
-    /// SSE lock_card from the core (Kimi asked to study, or Kurisu proposed and PROPOSE LOCKS is on).
+    /// SSE lock_card from the core (the user asked to study, or Kurisu proposed and PROPOSE LOCKS is on).
     func openCard(reason: String, show: String? = nil) {
         if phase == .locked || show == "locked" {
             if running != nil { showLocked(mini: false) }

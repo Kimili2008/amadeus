@@ -134,7 +134,7 @@ class LightsOutLedger:
             self._save()
 
     def snooze(self, until: datetime) -> None:
-        """Suppress lights-out nudges until `until` (Kimi said "lights back on"). Persisted."""
+        """Suppress lights-out nudges until `until` (The user said "lights back on"). Persisted."""
         with self._lock:
             self._data["snooze_until"] = until.isoformat()
             self._save()

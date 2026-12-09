@@ -30,11 +30,11 @@ TIMEOUT_S = 0.6
 MAX_CHARS = 2500
 
 HEADER = (
-    "## Kimi's schedule and tasks (live from Amadeus; use it when Kimi asks what is on today or "
+    "## The user's schedule and tasks (live from Amadeus; use it when the user asks what is on today or "
     "tomorrow, or what is left to do; do not recite it unprompted)"
 )
 TASK_HINT = (
-    'When Kimi says an open task is finished, add <act>[{"name":"task_done","args":{"task":"<id or title>"}}]</act> '
+    'When the user says an open task is finished, add <act>[{"name":"task_done","args":{"task":"<id or title>"}}]</act> '
     "using the [id] shown (or the exact title)."
 )
 

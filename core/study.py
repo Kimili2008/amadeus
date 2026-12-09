@@ -10,7 +10,7 @@ Each POST answers at once ({"ok": true, "started": true}); the shortcut runs in 
 thread (one at a time, in request order) with the runner's timeout. The core's own part
 (Focus flag, window) is applied immediately because it cannot fail. The conversation only
 says "starting"; if the shortcut fails or times out, the core SAYS so through the speech
-sink (OLV /amadeus/speak). That line is the answer to Kimi's own request, so it does not go
+sink (OLV /amadeus/speak). That line is the answer to the user's own request, so it does not go
 through the Gatekeeper (Focus mode must not silence it). Success is never claimed: exit
 code 0 does not prove that Focus changed, so nothing is said then.
 

@@ -1,6 +1,6 @@
 """AMA-22 M1: web search results for the OLV conversation LLM, per turn.
 
-Mirrors agenda_context.py: no tool calling and no second LLM call. If Kimi's own words in
+Mirrors agenda_context.py: no tool calling and no second LLM call. If the user's own words in
 this turn look like a search-type question (weather, news, prices, "who is", "look up",
 ...; English, Chinese, some Japanese), the bridge asks the core hub (GET /search?q=, which
 queries DuckDuckGo with its own cache) and appends the returned block to the system prompt

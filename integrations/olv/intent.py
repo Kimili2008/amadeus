@@ -1,4 +1,4 @@
-"""Speech intent bridge: deterministic keyword matching on Kimi's own words (no LLM call).
+"""Speech intent bridge: deterministic keyword matching on the user's own words (no LLM call).
 
 The primary path is llm_actions.py: the conversation LLM puts <act>...</act> markup in its
 reply. This keyword table is only the FALLBACK for a turn in which the LLM emitted no valid

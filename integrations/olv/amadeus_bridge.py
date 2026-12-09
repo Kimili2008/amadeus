@@ -53,7 +53,7 @@ def split_emotions(live2d_model: Any, text: str) -> tuple[str, list[Any]]:
 
 def remember(context: Any, clean: str) -> None:
     """Put the line into the agent's memory and OLV's chat history, so a reply
-    from Kimi ("why?") has the context of what was just said."""
+    from the user ("why?") has the context of what was just said."""
     agent = getattr(context, "agent_engine", None)
     add = getattr(agent, "_add_message", None)
     if callable(add):
@@ -191,7 +191,7 @@ def add_amadeus_routes(router: Any, ws_handler: Any) -> None:
         if is_busy(ws_handler, uid):
             return JSONResponse({"ok": False, "error": "busy"}, status_code=409)
         # Registered as the client's conversation task, so OLV's interrupt
-        # handling (Kimi starts talking) cancels it like a normal turn.
+        # handling (The user starts talking) cancels it like a normal turn.
         task = asyncio.create_task(speak_line(ws_handler, uid, text))
         task.add_done_callback(_log_failure)
         ws_handler.current_conversation_tasks[uid] = task

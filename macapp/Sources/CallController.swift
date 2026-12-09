@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 /// The page script (OLV frontend amadeus-ui/phone/amadeus-call-app.js, app-only) holds back the outgoing
 /// `ai-speak-signal` and posts {cmd:"proactiveSuppressed"}; this controller decides whether she calls:
 ///   calls enabled + enabled for the reason, not already ringing, cooldown passed, core Focus not study/sleep.
-/// Ringing (Kimi, t308u) = the EXISTING small phone of mini mode (OLV frontend amadeus-ui/phone) on the desktop, lid closed,
+/// Ringing (the user, t308u) = the EXISTING small phone of mini mode (OLV frontend amadeus-ui/phone) on the desktop, lid closed,
 /// "INCOMING / KURISU" on its outer screen, transparent around it like mini mode, + a looping ringtone for 37 s, then the
 /// phone's MISSED chip. No separate call panel. The companion page is asked via window.__amdCallUi(...).
 /// Opening the lid of that phone = ANSWER (page posts {cmd:"callAnswer"}); Esc = DECLINE ({cmd:"callDecline"}).

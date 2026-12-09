@@ -290,7 +290,7 @@ Send back (to the Amadeus thread, not into the repo): whether A/B/C worked, the 
 
 ## Unverified items
 
-- No step here has been run on Kimi's Mac yet.
+- No step here has been run on the user's Mac yet.
 - Whether Gemini's OpenAI-compatible endpoint accepts the model id you pick (check the models page; OLV's template default is outdated).
 - Memory use of OLV + SenseVoice + Chrome on 8 GB.
 - Licenses of the Kurisu model sources beyond the repo-level detection above.

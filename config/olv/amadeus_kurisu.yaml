@@ -8,7 +8,7 @@ character_config:
   conf_uid: 'amadeus_kurisu_001'    # must be unique among OLV characters
   live2d_model_name: 'mao_pro'      # step B: keep OLV's sample model; step C: change to 'kurisu' (must match model_dict.json "name")
   character_name: 'Amadeus'
-  human_name: 'Kimi'
+  human_name: 'The user'
 
   # Paste persona/kurisu/olv_persona_prompt.txt below (indented two spaces under `persona_prompt: |`).
   # Regenerate it with `uv run amadeus render-persona` in the amadeus repo.

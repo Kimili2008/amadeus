@@ -1,8 +1,8 @@
 # Amadeus core configuration (v0.1).
-# All gatekeeper numbers are set by Kimi; the values below are an initial
+# All gatekeeper numbers are set by the user; the values below are an initial
 # suggestion, not measured. Relative paths resolve against the repo root.
 
-timezone: Europe/London          # day boundary for the daily cap and log files
+timezone: system                 # system = follow this Mac's zone (re-checked live); or an IANA name, e.g. Europe/London. Settings (Cmd+,) edits this line
 
 paths:
   data_dir: data                 # runtime only; ignored by git
@@ -14,12 +14,12 @@ paths:
   persona_dir: persona/kurisu
 
 debounce:
-  window_s: 45                   # set by Kimi; initial suggestion, not measured (plan: 30-60 s)
+  window_s: 45                   # set by the user; initial suggestion, not measured (plan: 30-60 s)
   max_wait_s: 120                # starvation guard: a batch is judged at most this long after its first event
 
 calendar:
   poll_interval_s: 60            # minute-level polling (plan section 3.1)
-  lead_times_min: [10]           # remind this many minutes before an entry starts; set by Kimi
+  lead_times_min: [10]           # remind this many minutes before an entry starts; set by the user
   stub_file: null                # optional JSON list of entries for the StubCalendar
   source: auto                   # auto | stub | file (auto: stub_file if set, else snapshot_file if set)
   snapshot_file: "~/Library/Application Support/Amadeus/calendar.json"   # written by Amadeus.app (selected calendars only)
@@ -30,15 +30,15 @@ gatekeeper:
   focus_mode: false              # study / Focus mode blocks proactive speech
   quiet_hours:
     enabled: true
-    start: "23:30"               # set by Kimi; initial suggestion, not measured
+    start: "23:30"               # set by the user; initial suggestion, not measured
     end: "07:30"                 # window may cross midnight
-  daily_proactive_cap: 6         # set by Kimi; initial suggestion, not measured
-  min_interval_min: 30           # set by Kimi; initial suggestion, not measured
-  user_speech_bypasses_rules: true      # replying to Kimi is not a reminder
+  daily_proactive_cap: 6         # set by the user; initial suggestion, not measured
+  min_interval_min: 30           # set by the user; initial suggestion, not measured
+  user_speech_bypasses_rules: true      # replying to the user is not a reminder
   user_speech_counts_toward_cap: false  # replies do not use up the daily cap
 
 context:
-  reply_language: ja-JP          # Kimi speaks Chinese, Kurisu answers in Japanese (matches the OLV character and voice)
+  reply_language: ja-JP          # The user speaks Chinese, Kurisu answers in Japanese (matches the OLV character and voice)
   log_tail: 20                   # speech-log entries included in the prompt
   few_shot_limit: null           # null = include all few-shots
 
@@ -64,7 +64,7 @@ sources:                         # live event sources for `amadeus run` (macOS)
   idle:
     enabled: true
     poll_interval_s: 15
-    threshold_s: 600             # away this long -> one "returned_after_away" event when Kimi is back
+    threshold_s: 600             # away this long -> one "returned_after_away" event when the user is back
 
 olv:
   url: http://127.0.0.1:12393    # OLV started with integrations/olv/run_server_amadeus.py
@@ -84,17 +84,17 @@ hands:                           # amadeus-hands (Hammerspoon); if not running, 
   url: http://127.0.0.1:12396
   timeout_s: 1
 
-lights_out:                      # feature #11: nudge Kimi to bed (docs/jarvis-actions.md)
+lights_out:                      # feature #11: nudge the user to bed (docs/jarvis-actions.md)
   enabled: true
-  start: "01:00"                 # set by Kimi; initial suggestion, not measured
-  end: "07:00"                   # set by Kimi; initial suggestion; quiet-for-the-night ends and the overlay clears
-  interval_min: 20               # set by Kimi; initial suggestion, not measured (minutes between nudges)
-  levels: [0.3, 0.55]            # set by Kimi; initial suggestion; dim level after nudge 1 and 2 (nudge 3 = CRT off)
+  start: "01:00"                 # set by the user; initial suggestion, not measured
+  end: "07:00"                   # set by the user; initial suggestion; quiet-for-the-night ends and the overlay clears
+  interval_min: 20               # set by the user; initial suggestion, not measured (minutes between nudges)
+  levels: [0.3, 0.55]            # set by the user; initial suggestion; dim level after nudge 1 and 2 (nudge 3 = CRT off)
   require_active: true           # only nudge while the Mac is in use (idle source not "away")
 
 phone:                           # feature #8: calendar reminders ring in the browser first
   enabled: true
-  ring_timeout_s: 45             # set by Kimi; initial suggestion, not measured (10..120)
+  ring_timeout_s: 45             # set by the user; initial suggestion, not measured (10..120)
 
 study:                           # AMA-22 M1: study / sleep mode (macapp/M1-DONE-WHEN.md)
   enabled: true
@@ -135,4 +135,4 @@ tts:                             # which voice OLV uses; apply with `uv run amad
     voice: ja-JP-NanamiNeural
 
 memory:
-  quiet_seconds: 600
+  quiet_seconds: 300

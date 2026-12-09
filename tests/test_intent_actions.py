@@ -434,7 +434,7 @@ def test_agent_interrupted_turn_still_finishes():
     async def first_only():
         gen = agent.chat(batch("dim the screen"))
         await gen.__anext__()
-        await gen.aclose()  # OLV cancels the turn when Kimi interrupts
+        await gen.aclose()  # OLV cancels the turn when the user interrupts
 
     asyncio.run(first_only())
     assert [a["intent"] for a in sent] == ["dim"]

@@ -11,7 +11,7 @@ from tests.test_repo_hygiene import CJK_RE
 OLV_DEFAULT_TAGS = {"neutral", "anger", "disgust", "fear", "joy", "smirk", "sadness", "surprise"}
 REQUIRED_TOPICS = [
     "greeting", "study reminder before class", "science question", "procrastinating", "late night",
-    "being teased", "praise embarrassment", "should_speak false", "Analog Circuits", "Western Philosophy",
+    "being teased", "praise embarrassment", "should_speak false", "Maths study help", "Essay study help",
     "calendar event coming up",
 ]  # fmt: skip
 

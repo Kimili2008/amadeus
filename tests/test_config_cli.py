@@ -15,7 +15,7 @@ from tests.conftest import LONDON
 
 def test_repo_config_loads_with_expected_defaults():
     cfg = load_config()
-    assert cfg.timezone == "Europe/London" and cfg.context.reply_language == "ja-JP"
+    assert cfg.tz_setting == "system" and cfg.context.reply_language == "ja-JP"
     assert cfg.debounce.window_s == 45 and cfg.calendar.poll_interval_s == 60
     assert cfg.gatekeeper.quiet_hours.start == "23:30" and cfg.gatekeeper.quiet_hours.end == "07:30"
     assert cfg.gatekeeper.user_speech_bypasses_rules and not cfg.gatekeeper.user_speech_counts_toward_cap
