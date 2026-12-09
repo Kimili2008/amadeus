@@ -40,7 +40,9 @@ ROUTES = ("phone/answer", "phone/seen", "overlay/clear", "debug/ring", "debug/li
           # LOCK3 sleep lock
           "lock/sleep_rule", "lock/sleep",
           # LOCKCALL: the bridge reports a hand-over call's opening (audit only)
-          "lock/opening")
+          "lock/opening",
+          # MEM: long-term memory (core/memory)
+          "memory/context", "memory/turn")
 MAX_BODY = 64 * 1024
 NO_CLIENT = "no_client"
 
@@ -175,6 +177,14 @@ class Hub:
             self.state.apply(data)
             for q in self._clients:
                 q.put(("action", data))
+            return len(self._clients)
+
+    def publish(self, event: str, data: dict[str, Any]) -> int:
+        """Push a named SSE event (e.g. "memory") to every client. No state change. Returns the client count."""
+        payload = dict(data)
+        with self._lock:
+            for q in self._clients:
+                q.put((event, payload))
             return len(self._clients)
 
     def send(self, action: Action) -> str:

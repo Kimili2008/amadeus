@@ -38,6 +38,7 @@ from core.pipeline import ConsoleSink, Outcome, OutputSink, Pipeline
 from core.search import SearchService
 from core.shortcuts import ShortcutRunner
 from core.lock import LockFlow
+from core.memory import MemoryFlow, MemoryStore, memory_dir
 from core.study import StudyMode
 from core.debounce import EventBatch
 from core.validation import OutputValidator
@@ -232,6 +233,8 @@ def _run(
         if hub is not None:
             HudController(hub, dispatcher).register(hub)  # #4 summon HUD + test motions (trigger only)
             wire_study_and_search(cfg, clock, pipeline, dispatcher, hub, sink)  # AMA-22 M1
+            if cfg.memory.enabled:  # MEM phase A: long-term memory (data/memory, gitignored)
+                wire_memory(cfg, clock, llm, dispatcher, hub)
         debouncer = Debouncer(clock, window_s=cfg.debounce.window_s, max_wait_s=cfg.debounce.max_wait_s)
         runtime = Runtime([*sources, lights, phone], debouncer, pipeline, after_batch=[lights.after_batch])
         names = ", ".join(type(s).__name__ for s in sources) or "none"
@@ -312,6 +315,16 @@ def wire_study_and_search(
         SearchService(timeout_s=cfg.search.timeout_s, max_results=cfg.search.max_results,
                       cache_ttl_s=cfg.search.cache_ttl_s).register(hub)  # fmt: skip
     return study
+
+
+def wire_memory(cfg: AmadeusConfig, clock: Clock, llm: LLMClient, dispatcher: ActionDispatcher, hub: Hub) -> MemoryFlow:
+    store = MemoryStore(memory_dir(cfg), max_bytes=cfg.memory.max_file_bytes, log=print)
+    store.ensure()
+    flow = MemoryFlow(store, dispatcher.audit, clock, cfg.tz, llm=llm, quiet_s=cfg.memory.quiet_seconds,
+                      summary_hour=cfg.memory.summary_hour, log=print).register(hub)  # fmt: skip
+    flow.start()
+    print(f"Memory: {store.root} (quiet {int(cfg.memory.quiet_seconds)} s, daily summary after {cfg.memory.summary_hour:02d}:00)")
+    return flow
 
 
 def start_action_targets(cfg: AmadeusConfig) -> tuple[Hub | None, HandsClient | None]:

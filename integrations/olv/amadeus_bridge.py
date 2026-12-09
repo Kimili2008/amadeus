@@ -315,6 +315,16 @@ def install_call_greeting() -> bool:
     return True
 
 
+def install_memory() -> None:
+    """MEM: memory block per turn and the session transcript (memory_context.py). OLV process only."""
+    from loguru import logger
+
+    import memory_context
+
+    memory_context.log = logger
+    memory_context.CONTEXT.enabled = True
+
+
 def install_core_status() -> None:
     """COREHEALTH: a hub POST that cannot connect marks the core offline and speaks the fixed
     "the core isn't running" line once (core_status.py). Wired here only, in the OLV process,
@@ -358,5 +368,6 @@ def init_client_ws_route_with_bridge(default_context_cache: Any) -> Any:
     install_speech_intent_hook()
     install_core_status()
     install_call_greeting()
+    install_memory()
     logger.info("Amadeus bridge enabled: POST /amadeus/speak, GET /amadeus/status")
     return router

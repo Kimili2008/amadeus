@@ -43,6 +43,7 @@ import intent as _intent
 import call_turn as _call
 import core_status as _core
 import lock_context as _lock
+import memory_context as _mem
 import web_context as _web
 
 log: Any = logging.getLogger("amadeus.llm_actions")  # the bridge swaps in loguru's logger
@@ -433,6 +434,8 @@ def _system_extras(system: Any) -> Any:
     system = f"{system or ''}\n\n{STUDY_HINT}".lstrip()
     turn = current_turn()
     system = _lock.augment_system(system, proactive=turn is not None and not turn.allow_actions)  # LOCK1
+    if turn is not None:  # MEM: memory block (+ the result of an explicit remember / forget / recall)
+        system = _mem.augment_system(system, turn.user_text, f"{id(turn)}", not turn.allow_actions)
     return _core.augment_system(system)  # COREHEALTH: "core offline" block (cached status, never blocks)
 
 
@@ -527,6 +530,7 @@ def wrap_chat(chat: Callable[..., AsyncIterator[Any]], **turn_kwargs: Any) -> Ca
                 yield item
         finally:
             turn.finish()  # also on interruption: Kimi's request still stands
+            _mem.report_turn(turn.user_text, "".join(turn.reply), not turn.allow_actions)  # MEM: session transcript
             if not turn.allow_actions:  # LOCKCALL: a proactive (call) turn may owe the core its opening
                 if _call.current() is not None:
                     _lock.drop_check()  # CALLFIX4: call_turn.finish reports it (with latency) when the task ends

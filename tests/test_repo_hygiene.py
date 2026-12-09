@@ -65,3 +65,12 @@ def test_no_api_keys_committed():
     key_like = re.compile(r"(sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|AIza[0-9A-Za-z_-]{30,}|sk-or-v1-[0-9a-f]{20,})")
     hits = [str(p) for p in repo_files() if (t := text_of(p)) and key_like.search(t)]
     assert not hits, hits
+
+
+def test_no_memory_data_tracked():
+    """MEM: the long-term memory (data/memory/...) is personal: never committed, never even staged."""
+    out = subprocess.run(["git", "ls-files", "--cached", "data/"], cwd=REPO_ROOT, capture_output=True, text=True).stdout
+    tracked = [p for p in out.split("\n") if p.startswith("data/memory") or "/memory/" in p and p.startswith("data/")]
+    assert not tracked, tracked
+    ignored = subprocess.run(["git", "check-ignore", "-q", "data/memory/profile.md"], cwd=REPO_ROOT).returncode
+    assert ignored == 0, "data/memory must stay gitignored"

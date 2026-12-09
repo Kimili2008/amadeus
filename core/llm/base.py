@@ -27,6 +27,7 @@ class LLMResponse:
     provider: str
     model: str
     usage: Usage = field(default_factory=Usage)
+    finish_reason: str | None = None
 
 
 class LLMError(RuntimeError):

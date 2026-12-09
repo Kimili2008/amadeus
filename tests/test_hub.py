@@ -97,6 +97,21 @@ def test_sse_replays_state_then_receives_broadcasts(hub):
         b.close()
 
 
+def test_publish_sends_named_event_without_state_change(hub):
+    before = hub.snapshot()
+    a = SSE(hub)
+    try:
+        assert a.next_event()[0] == "state"
+        wait_clients(hub, 1)
+        assert hub.publish("memory", {"id": "abc", "op": "write"}) == 1
+        while (ev := a.next_event())[0] != "memory":
+            pass
+        assert ev == ("memory", {"id": "abc", "op": "write"})
+        assert hub.snapshot() == before
+    finally:
+        a.close()
+
+
 def test_sse_heartbeat_and_disconnect_cleanup(hub):
     s = SSE(hub)
     s.next_event()  # state

@@ -133,3 +133,6 @@ tts:                             # which voice OLV uses; apply with `uv run amad
     api_key_env: FISH_API_KEY    # key read from this environment variable, never stored here
   edge:                          # free Microsoft Edge voices, no local model
     voice: ja-JP-NanamiNeural
+
+memory:
+  quiet_seconds: 600

@@ -46,4 +46,5 @@ class OpenAICompatClient(ProviderBase):
         usage = Usage(
             getattr(u, "prompt_tokens", None), getattr(u, "completion_tokens", None), getattr(u, "total_tokens", None)
         )
-        return LLMResponse(text, self.provider, self.model, usage)
+        finish = getattr(resp.choices[0], "finish_reason", None)
+        return LLMResponse(text, self.provider, self.model, usage, finish if isinstance(finish, str) else None)

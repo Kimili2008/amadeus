@@ -264,6 +264,15 @@ class PathsConfig(_Strict):
     persona_dir: str = "persona/kurisu"
 
 
+class MemoryConfig(_Strict):
+    """MEM phase A: long-term memory under <data_dir>/memory (gitignored)."""
+
+    enabled: bool = True
+    quiet_seconds: float = Field(600.0, ge=10, le=86400)   # hidden test knob: quiet time before the write pass
+    summary_hour: int = Field(4, ge=0, le=23)              # daily summary at the first quiet moment after this hour
+    max_file_bytes: int = Field(4096, ge=512, le=65536)
+
+
 class AmadeusConfig(_Strict):
     timezone: str = "Europe/London"
     paths: PathsConfig = Field(default_factory=PathsConfig)
@@ -283,6 +292,7 @@ class AmadeusConfig(_Strict):
     phone: PhoneConfig = Field(default_factory=PhoneConfig)
     study: StudyConfig = Field(default_factory=StudyConfig)
     search: SearchConfig = Field(default_factory=SearchConfig)
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
     base_dir: Path = Field(default=REPO_ROOT, exclude=True)
 
     @field_validator("timezone")
