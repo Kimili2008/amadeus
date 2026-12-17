@@ -5,8 +5,25 @@
 (function () {
   "use strict";
   const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.amadeus;
-  const inApp = !!handler;
+  const winHost = !!(
+    window.__AMADEUS_WIN__ ||
+    window.pywebview ||
+    new URLSearchParams(location.search).get("host") === "win11"
+  );
+  const inApp = !!handler || winHost;
   if (inApp) document.documentElement.classList.add("inapp");
+
+  const pendingWinQueue = [];
+  function flushWinQueue() {
+    if (!(window.pywebview && window.pywebview.api && window.pywebview.api.send)) return false;
+    while (pendingWinQueue.length > 0) {
+      const m = pendingWinQueue.shift();
+      try { window.pywebview.api.send(m); } catch (e) { /* ignore */ }
+    }
+    return true;
+  }
+  window.addEventListener("pywebviewready", flushWinQueue);
+
   // Public builds ship without amadeus-logo.png: swap a failed logo <img> for a CSS text wordmark.
   window.AM_logoFallback = function (img) {
     const w = document.createElement("span");
@@ -21,8 +38,14 @@
     state: null,
     send(cmd, extra) {
       const msg = Object.assign({ cmd }, extra || {});
-      if (inApp) { try { handler.postMessage(msg); } catch (e) { /* ignore */ } }
-      else { AM.demoCommand(msg); }
+      if (handler) { try { handler.postMessage(msg); } catch (e) { /* ignore */ } }
+      else if (winHost) {
+        if (!flushWinQueue() || !(window.pywebview && window.pywebview.api && window.pywebview.api.send)) {
+          pendingWinQueue.push(msg);
+        } else {
+          try { window.pywebview.api.send(msg); } catch (e) { /* ignore */ }
+        }
+      } else { AM.demoCommand(msg); }
     },
     onState(fn) { listeners.push(fn); if (AM.state) fn(AM.state); },
     param(name) { return new URLSearchParams(location.search).get(name); },

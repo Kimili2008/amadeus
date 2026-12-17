@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from datetime import time
 from pathlib import Path
 from typing import Any, Callable, Literal
@@ -45,7 +46,11 @@ class CalendarConfig(_Strict):
     snapshot_max_age_s: float = Field(900.0, gt=0)  # older snapshot (app not running) = no events
 
 
-DEFAULT_SNAPSHOT_FILE = "~/Library/Application Support/Amadeus/calendar.json"
+DEFAULT_SNAPSHOT_FILE = (
+    "~/AppData/Local/Amadeus/calendar.json"
+    if sys.platform == "win32"
+    else "~/Library/Application Support/Amadeus/calendar.json"
+)
 
 
 class QuietHours(_Strict):

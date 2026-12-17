@@ -39,8 +39,20 @@ def is_valid_zone(name: str) -> bool:
     return True
 
 
+def _detect_tzlocal() -> str | None:
+    try:
+        from tzlocal import get_localzone_name
+
+        name = get_localzone_name()
+        if name and is_valid_zone(name):
+            return name
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def detect_system_timezone(env: dict[str, str] | None = None, localtime: str = LOCALTIME_PATH) -> str:
-    """IANA name of this machine's zone: $TZ, then the /etc/localtime symlink, else Europe/London."""
+    """IANA name of this machine's zone: $TZ, /etc/localtime symlink, tzlocal (Windows), else Europe/London."""
     env = os.environ if env is None else env
     tz = (env.get("TZ") or "").strip().lstrip(":")
     if tz and is_valid_zone(tz):
@@ -52,6 +64,9 @@ def detect_system_timezone(env: dict[str, str] | None = None, localtime: str = L
     m = _ZONEINFO_TAIL.search(target)
     if m and is_valid_zone(m.group(1)):
         return m.group(1)
+    local_name = _detect_tzlocal()
+    if local_name:
+        return local_name
     return FALLBACK_TIMEZONE
 
 

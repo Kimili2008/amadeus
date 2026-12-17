@@ -1,0 +1,424 @@
+/* Amadeus 3-pane resizable layout + small-window responsive rules.
+   Revert: remove the amadeus-resize.css / amadeus-resize.js tags from index.html. */
+
+/* Force horizontal 3-pane flex layout even below Chakra's 768px (md) breakpoint */
+body.amd-phone-on:not(.amd-mini) #root > div:has(> [data-amd="stage"]) {
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  overflow: clip !important;
+}
+
+body.amd-phone-on.amd-lab-open:not(.amd-mini) [data-amd="side"] {
+  width: var(--amd-side-w, 320px) !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 100% !important;
+  flex: 0 0 auto !important;
+  overflow: hidden !important;
+}
+
+/* Override stock inner 440px sidebar container so it tracks the resized sidebar width */
+body.amd-phone-on.amd-lab-open:not(.amd-mini) [data-amd="side"] > div {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  transform: translateX(0) !important;
+}
+
+body.amd-phone-on:not(.amd-mini) [data-amd="stage"] {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  width: auto !important;
+  height: 100% !important;
+  overflow: clip !important;
+}
+
+/* Move the 1.1x framing into WebGL projection so #canvas stays 1:1 aligned with [data-amd="stage"] */
+body.amd-phone-on:not(.amd-mini) #live2d-internal-wrapper {
+  transform: none !important;
+}
+
+body.amd-phone-on.amd-lab-open:not(.amd-mini) [data-amd="side"] .cs-main-container,
+body.amd-phone-on.amd-lab-open:not(.amd-mini) [data-amd="side"] .cs-chat-container,
+body.amd-phone-on.amd-lab-open:not(.amd-mini) [data-amd="side"] .cs-message-list,
+body.amd-phone-on.amd-lab-open:not(.amd-mini) [data-amd="side"] .cs-message-list__scroll-wrapper,
+body.amd-phone-on.amd-lab-open:not(.amd-mini) [data-amd="side"] [class*="scroll"],
+body.amd-phone-on.amd-lab-open:not(.amd-mini) [data-amd="side"] > div > div > div {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow-x: hidden !important;
+}
+
+body.amd-phone-on [data-amd="foot-group"],
+body.amd-phone-on [data-amd="input"] {
+  min-width: 0 !important;
+}
+
+body.amd-phone-on .amd-deriv {
+  max-width: calc(100% - 24px);
+}
+
+body.amd-phone-on #amdph-hint {
+  max-width: calc(100vw - 44px);
+  box-sizing: border-box;
+}
+
+/* Sidebar compact & tight modes */
+html.amd-side-compact [data-amd="side-head"]::after {
+  display: none !important;
+}
+
+html.amd-side-tight [data-amd="side-head"] > div {
+  gap: 2px !important;
+  padding: 4px !important;
+}
+
+html.amd-side-tight [data-amd="side-head"] button[data-amd-btn] {
+  width: 28px !important;
+  min-width: 28px !important;
+  height: 28px !important;
+}
+
+html.amd-side-tight [data-amd="side"] .chakra-tabs__list {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  gap: 2px !important;
+  overflow: hidden !important;
+}
+
+html.amd-side-tight [data-amd="side"] .chakra-tabs__trigger {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  font-size: 10px !important;
+  padding-inline: 4px !important;
+  letter-spacing: 0.02em !important;
+  gap: 3px !important;
+}
+
+html.amd-side-tight [data-amd="side"] .chakra-tabs__trigger svg {
+  width: 11px !important;
+  height: 11px !important;
+  flex-shrink: 0 !important;
+}
+
+html.amd-side-xs [data-amd="side"] .chakra-tabs__trigger svg {
+  display: none !important;
+}
+
+html.amd-side-xs [data-amd="side"] .chakra-tabs__trigger {
+  padding-inline: 2px !important;
+  font-size: 10px !important;
+}
+
+html.amd-side-xs [data-amd="side-head"] button[data-amd-btn]::after {
+  display: none !important;
+}
+
+html.amd-side-tight [data-amd="side"] > div > div {
+  overflow-x: hidden !important;
+}
+
+html.amd-side-tight [data-amd="side"] video,
+html.amd-side-tight [data-amd="side"] img,
+html.amd-side-tight [data-amd="side"] canvas {
+  max-width: 100% !important;
+  height: auto !important;
+}
+
+/* Stage narrow & extra-small modes */
+html.amd-stage-narrow .amd-title {
+  font-size: 12px !important;
+}
+
+html.amd-stage-narrow .amd-date {
+  padding: 1px 10px 2px 10px !important;
+}
+
+html.amd-stage-narrow .amd-date b {
+  font-size: clamp(16px, 2.8vh, 24px) !important;
+}
+
+html.amd-stage-narrow [data-amd="subtitle"] {
+  left: 5% !important;
+  right: 5% !important;
+  max-height: 36px !important;
+}
+
+html.amd-stage-narrow [data-amd="subtitle"] p {
+  font-size: clamp(12px, 2.0vh, 16px) !important;
+  line-height: 1.25 !important;
+  -webkit-line-clamp: 2 !important;
+}
+
+html.amd-stage-narrow [data-amd="foot-inner"] {
+  padding: 2px 8px 8px !important;
+}
+
+html.amd-stage-narrow [data-amd="foot-row"] {
+  gap: 4px !important;
+}
+
+html.amd-stage-narrow [data-amd="foot-btns"] {
+  gap: 4px !important;
+}
+
+html.amd-stage-narrow body.amd-on [data-amd-btn="mic"],
+html.amd-stage-narrow body.amd-on [data-amd-btn="hand"],
+html.amd-stage-narrow [data-amd-btn="mic"],
+html.amd-stage-narrow [data-amd-btn="hand"] {
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 32px !important;
+}
+
+html.amd-stage-narrow [data-amd="input"] {
+  height: 32px !important;
+  min-height: 32px !important;
+  max-height: 32px !important;
+  padding-top: 7px !important;
+  padding-bottom: 5px !important;
+  font-size: 11px !important;
+  line-height: 1.3 !important;
+}
+
+html.amd-stage-narrow [data-amd="input"]::placeholder {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  letter-spacing: 0.04em !important;
+}
+
+html.amd-stage-xs .amd-title .link span {
+  display: none !important;
+}
+
+/* Drag performance & pointer safety */
+body.amd-resizing {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+body.amd-resizing [data-amd="side"],
+body.amd-resizing [data-amd="side"] > div,
+body.amd-resizing [data-amd="stage"],
+body.amd-resizing #root > div:has(> #live2d-internal-wrapper) {
+  transition: none !important;
+}
+
+body.amd-resizing #live2d-internal-wrapper,
+body.amd-resizing video,
+body.amd-resizing iframe {
+  pointer-events: none !important;
+}
+
+/* Vertical splitter handles: sit above docked phone (#amdph-dock z-index 60) so the phone border never swallows drag grabs */
+.amd-resizer {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  margin-left: -5px;
+  z-index: 64;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#amd-resizer-phone {
+  width: 12px;
+  margin-left: -4px;
+}
+
+.amd-resizer:hover,
+.amd-resizer.active {
+  z-index: 68;
+}
+
+.amd-resizer::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(224, 138, 30, 0.25);
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.amd-resizer::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 6px;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(224, 138, 30, 0.65) 0 2px,
+    transparent 2px 6px
+  );
+  opacity: 0.7;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+
+.amd-resizer:hover::before,
+.amd-resizer.active::before {
+  background: #ffb43c;
+  box-shadow: 0 0 8px rgba(255, 140, 30, 0.75);
+}
+
+.amd-resizer:hover::after,
+.amd-resizer.active::after {
+  opacity: 1;
+}
+
+body.amd-mini .amd-resizer,
+body.amd-locked .amd-resizer {
+  display: none !important;
+}
+
+body:not(.amd-lab-open) #amd-resizer-side {
+  display: none !important;
+}
+
+/* Floating width readout badge shown while dragging */
+#amd-resize-hud {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: none;
+  padding: 5px 12px;
+  background: rgba(7, 7, 8, 0.92);
+  border: 1px solid #e08a1e;
+  box-shadow: 0 0 12px rgba(224, 138, 30, 0.35);
+  color: #ffb43c;
+  font: 400 11px/1.3 var(--amd-mono, "Share Tech Mono", "IBM Plex Mono", monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+body.amd-resizing #amd-resize-hud {
+  display: block;
+}
+
+#amd-resize-hud .hint {
+  color: #8f887a;
+  margin-left: 10px;
+  font-size: 10px;
+}
+
+/* ============================================================================
+   Standalone Stage Pop-Out Button + 3-Clasp Joint Choreography
+   ============================================================================ */
+.amd-title .ctl button.amd-solo-btn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 18px;
+  color: #8a8a8a;
+}
+
+.amd-title .ctl button.amd-solo-btn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.amd-title .ctl button.amd-solo-btn:hover {
+  color: #222;
+  background: #e2e2e2;
+}
+
+body.amd-stage-solo .amd-title .ctl button.amd-solo-btn {
+  color: #c8641c;
+  background: rgba(224, 138, 30, 0.14);
+}
+
+body.amd-stage-solo .amd-title .ctl button.amd-solo-btn:hover {
+  color: #9e480a;
+  background: rgba(224, 138, 30, 0.25);
+}
+
+body.amd-stage-solo [data-amd="side"] {
+  display: none !important;
+}
+
+body.amd-stage-solo [data-amd="stage"] {
+  margin-left: 0 !important;
+}
+
+body.amd-stage-solo #root > div:has(> #live2d-internal-wrapper) {
+  left: 0 !important;
+}
+
+body.amd-stage-solo #amdph-dock,
+body.amd-stage-solo #amdph-hint-tog,
+body.amd-stage-solo #amdph-hint,
+body.amd-stage-solo .amd-resizer {
+  display: none !important;
+}
+
+body.amd-solo-anim .amd-resizer {
+  display: none !important;
+}
+
+body.amd-solo-anim [data-amd="stage"] {
+  transition: margin-left 0.42s cubic-bezier(0.22, 0.85, 0.32, 1), transform 0.22s ease !important;
+}
+
+body.amd-solo-anim #root > div:has(> #live2d-internal-wrapper) {
+  transition: left 0.42s cubic-bezier(0.22, 0.85, 0.32, 1) !important;
+}
+
+body.amd-solo-anim #amadeus-phone {
+  transition: opacity 0.34s ease;
+}
+
+body.amd-solo-anim [data-amd="side"] {
+  transition: opacity 0.25s ease, transform 0.3s ease !important;
+}
+
+body.amd-solo-recoil [data-amd="stage"] {
+  transform: translateX(3px);
+}
+
+.amd-clasp-glint {
+  position: fixed;
+  width: 14px;
+  height: 16px;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 90;
+  background: radial-gradient(circle at 35% 50%, #ffe6b3 0%, #ffb43c 42%, rgba(255, 110, 0, 0) 75%);
+  box-shadow: 0 0 10px rgba(255, 160, 50, 0.9);
+  animation: amd-clasp-flash 320ms ease-out forwards;
+}
+
+.amd-clasp-glint.rev {
+  animation-name: amd-clasp-flash-rev;
+}
+
+@keyframes amd-clasp-flash {
+  0% { opacity: 0; transform: translate(-2px, -50%) scaleX(0.6); }
+  25% { opacity: 1; transform: translate(2px, -50%) scaleX(1.3); }
+  100% { opacity: 0; transform: translate(8px, -50%) scaleX(0.4); }
+}
+
+@keyframes amd-clasp-flash-rev {
+  0% { opacity: 0; transform: translate(6px, -50%) scaleX(0.5); }
+  30% { opacity: 1; transform: translate(0px, -50%) scaleX(1.35); }
+  100% { opacity: 0; transform: translate(-2px, -50%) scaleX(0.6); }
+}

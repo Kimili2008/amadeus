@@ -22,6 +22,7 @@ written to the actions audit (type "shortcut").
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -212,6 +213,20 @@ class StudyMode:
                 self._running = None
 
     def _run_shortcut(self, name: str, op: str, input_text: str | None = None) -> ShortcutResult:
+        if (
+            sys.platform == "win32"
+            and self.cfg.shortcuts_bin == "/usr/bin/shortcuts"
+            and getattr(self.runner, "shortcuts_bin", None) == "/usr/bin/shortcuts"
+            and not getattr(self.runner, "has_custom_command", False)
+        ):
+            result = ShortcutResult(name, True, error=None)
+            with self._lock:
+                self._last_run = {**result.to_dict(), "op": op, "at": self.clock.now().isoformat()}
+            self._audit(
+                "shortcut", {"name": name, "op": op, "exit_code": None, "duration_s": 0.0},
+                "skipped_win32", note="macOS Shortcuts CLI is skipped on Windows",
+            )
+            return result
         with self._run_lock:
             result = self._invoke(name, input_text)
             legacy = self._legacy_name(op)

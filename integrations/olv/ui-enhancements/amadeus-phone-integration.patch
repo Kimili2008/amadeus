@@ -1,0 +1,91 @@
+diff --git a/olv/frontend/amadeus-ui/phone/amadeus-phone.js b/olv/frontend/amadeus-ui/phone/amadeus-phone.js
+index 91772bf..1741714 100644
+--- a/olv/frontend/amadeus-ui/phone/amadeus-phone.js
++++ b/olv/frontend/amadeus-ui/phone/amadeus-phone.js
+@@ -500,11 +500,29 @@
+   }
+   function layout() {
+     const stage = $('[data-amd="stage"]');
+-    if (!stage) { dock.style.display = "none"; return; }
++    if (!stage) {
++      dock.style.display = "none";
++      if (A.resize && A.resize.afterLayout) A.resize.afterLayout(null, true);
++      return;
++    }
++    if (document.body.classList.contains("amd-stage-solo")) {
++      dock.style.display = "none";
++      if (!document.body.classList.contains("amd-solo-anim")) {
++        document.documentElement.style.setProperty("--amdph-gut", "0px");
++        document.documentElement.style.setProperty("--amdph-stage-left", "0px");
++      }
++      const rSolo = stage.getBoundingClientRect();
++      const barHSolo = parseFloat(stage.style.getPropertyValue("--amd-bar-h")) || rSolo.height * 0.26;
++      const oySolo = rSolo.height ? ((rSolo.height - barHSolo) / rSolo.height * 100).toFixed(2) + "%" : "74%";
++      document.documentElement.style.setProperty("--amdph-model-oy", oySolo);
++      if (A.resize && A.resize.afterLayout) A.resize.afterLayout(rSolo, true);
++      return;
++    }
+     dock.style.display = "";
+     const H = vh();
+-    const s = clamp((H - 36) / (PH + 14), 0.5, 1);
+-    const gut = Math.round(PW * s + Math.max(10, 18 * s));
++    const rm = A.resize && A.resize.sync ? A.resize.sync(vw(), H, PW, PH, S.mode === "mini") : null;
++    const s = rm ? rm.s : clamp((H - 36) / (PH + 14), 0.5, 1);
++    const gut = rm ? rm.phoneW : Math.round(PW * s + Math.max(10, 18 * s));
+     document.documentElement.style.setProperty("--amdph-gut", gut + "px");
+     const r = stage.getBoundingClientRect();
+     hintTog.style.left = Math.max(6, r.left - gut + 6) + "px";
+@@ -518,7 +536,8 @@
+       const barH = parseFloat(stage.style.getPropertyValue("--amd-bar-h")) || r.height * 0.26;
+       const oy = r.height ? ((r.height - barH) / r.height * 100).toFixed(2) + "%" : "74%";
+       document.documentElement.style.setProperty("--amdph-model-oy", oy);
+-      LARGE = { x: Math.round(r.left - PW * s + 2 * s), y: Math.round(Math.max(12, (H - PH * s) / 2 - 6 * s)), s };
++      const ly = rm ? Math.max(8, (H - PH * s) / 2 - 4 * s) : Math.max(12, (H - PH * s) / 2 - 6 * s);
++      LARGE = { x: Math.round(r.left - PW * s + 2 * s), y: Math.round(ly), s };
+       if (!S.moving && !drag && (Math.abs(pos.x - LARGE.x) > 0.5 || Math.abs(pos.y - LARGE.y) > 0.5 || Math.abs(pos.s - LARGE.s) > 0.001)) place(LARGE.x, LARGE.y, LARGE.s);
+     } else if (!S.moving && !drag) {
+       // mini: keep it inside the page after a resize and keep it flush on its edge
+@@ -527,6 +546,7 @@
+       const y = clamp(pos.y, 28, Math.max(28, H - MH() - 8));
+       if (Math.abs(x - pos.x) > 0.5 || Math.abs(y - pos.y) > 0.5 || Math.abs(pos.s - miniS()) > 0.001) place(x, y, miniS());
+     }
++    if (A.resize && A.resize.afterLayout) A.resize.afterLayout(r, S.mode === "mini");
+   }
+   let lp = false;
+   const sched = () => { if (lp) return; lp = true; requestAnimationFrame(() => { lp = false; layout(); }); };
+@@ -612,6 +632,9 @@
+ 
+   function setMode(m) {
+     if (S.mode === m || S.moving) return;
++    if (m === "mini" && A.stageSolo && A.stageSolo.isSolo && A.stageSolo.isSolo()) {
++      A.stageSolo.exitInstant();
++    }
+     S.moving = true;
+     if (m === "mini") {
+       S.mode = "mini"; setMiniClass(true); paint();
+@@ -924,7 +947,10 @@
+   const onOpen = (fn) => { if (typeof fn === "function") openHooks.push(fn); return () => { const i = openHooks.indexOf(fn); if (i >= 0) openHooks.splice(i, 1); }; };
+ 
+   A.phone = { open: openPhone, close: closePhone, toast, add: addLine, setHistory, setTheme, mode: setMode, say: showSpeak, el, state: S,
+-    ring, stopRing, setMissed, onOpen, isRinging: () => !!S.ring };
++    ring, stopRing, setMissed, onOpen, isRinging: () => !!S.ring, relayout: layout,
++    unlatch, latch, setClasps, tween, place,
++    getMetrics: () => ({ pos: { ...pos }, LARGE: { ...LARGE }, PW, PH, moving: S.moving, mode: S.mode }),
++    setMoving: (v) => { S.moving = !!v; } };
+   window.AmadeusPhone = A.phone;
+ 
+   /* ---------------------------------------------------------------- init */
+diff --git a/olv/frontend/index.html b/olv/frontend/index.html
+index c988d13..7bcb218 100644
+--- a/olv/frontend/index.html
++++ b/olv/frontend/index.html
+@@ -18,6 +18,9 @@
+     <script src="./amadeus-ui/amadeus.js"></script>
+     <!-- AMADEUS-PHONE (docked flip phone). Revert: copy index.html.bak-pre-phone back. -->
+     <script src="./amadeus-ui/phone/amadeus-phone.js"></script>
++    <!-- AMADEUS-RESIZE: 3-pane resizable splitters + small-window responsive layout -->
++    <link rel="stylesheet" href="./amadeus-ui/amadeus-resize.css">
++    <script src="./amadeus-ui/amadeus-resize.js"></script>
+     <!-- Mini mode inside Amadeus.app: transparent backdrop + click-through outside the phone (no-op in a browser). Revert: index.html.bak-pre-mini -->
+     <script src="./amadeus-ui/phone/amadeus-mini-app.js"></script>
+     <!-- AMA-23 calls inside Amadeus.app: hold back idle lines while she is away, the app rings instead (no-op in a browser). Revert: index.html.bak-pre-call -->
