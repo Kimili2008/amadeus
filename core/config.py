@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from datetime import time
 from pathlib import Path
 from typing import Any, Callable, Literal
@@ -45,7 +46,16 @@ class CalendarConfig(_Strict):
     snapshot_max_age_s: float = Field(900.0, gt=0)  # older snapshot (app not running) = no events
 
 
-DEFAULT_SNAPSHOT_FILE = "~/Library/Application Support/Amadeus/calendar.json"
+MAC_SNAPSHOT_FILE = "~/Library/Application Support/Amadeus/calendar.json"
+WIN_SNAPSHOT_FILE = "~/AppData/Local/Amadeus/calendar.json"
+DEFAULT_SNAPSHOT_FILE = WIN_SNAPSHOT_FILE if sys.platform == "win32" else MAC_SNAPSHOT_FILE
+
+
+def platform_snapshot_file(configured: str | None) -> str:
+    """The shared amadeus.yaml names the macOS path; on Windows that means the Windows default."""
+    if not configured or configured == MAC_SNAPSHOT_FILE:
+        return DEFAULT_SNAPSHOT_FILE
+    return configured
 
 
 class QuietHours(_Strict):

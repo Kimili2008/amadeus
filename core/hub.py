@@ -19,6 +19,7 @@ import ipaddress
 import json
 import os
 import queue
+import socket
 import threading
 import time
 import urllib.error
@@ -114,7 +115,15 @@ class _Server(ThreadingHTTPServer):
     # instead of "hung". 128 (the macOS somaxconn default) keeps connects succeeding long enough for the
     # /health timeouts to tell "hung".
     request_queue_size = 128
+    # On Windows SO_REUSEADDR lets a second process bind a port that is in use, so two cores would share it.
+    allow_reuse_address = os.name != "nt"
     hub: Hub
+
+    def server_bind(self) -> None:
+        exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)  # Windows only
+        if exclusive is not None:
+            self.socket.setsockopt(socket.SOL_SOCKET, exclusive, 1)
+        super().server_bind()
 
 
 class Hub:

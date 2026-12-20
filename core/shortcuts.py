@@ -52,9 +52,22 @@ def _trim(raw: bytes | str | None) -> str:
 
 
 def _killpg(pgid: int, sig: int) -> None:
+    killpg_fn = getattr(os, "killpg", None)
+    if killpg_fn is None:
+        return
     try:
-        os.killpg(pgid, sig)
+        killpg_fn(pgid, sig)
     except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _taskkill_tree(pid: int) -> None:
+    try:
+        kwargs: dict[str, Any] = {"capture_output": True, "timeout": 5.0, "check": False}
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], **kwargs)
+    except (OSError, subprocess.SubprocessError):
         pass
 
 
@@ -70,6 +83,7 @@ class ShortcutRunner:
         self.timeout_s = timeout_s
         self.kill_grace_s = kill_grace_s
         self.shortcuts_bin = shortcuts_bin
+        self.has_custom_command = command is not None
         self._command = command or (lambda name: [self.shortcuts_bin, "run", name])
         self._now = monotonic
 
@@ -90,11 +104,18 @@ class ShortcutRunner:
             argv.extend(["--input-path", tmp])
         start = self._now()
         try:
+            popen_kwargs: dict[str, Any] = {
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.PIPE,
+            }
+            if os.name == "nt":
+                flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                popen_kwargs["creationflags"] = flags
+            else:
+                popen_kwargs["start_new_session"] = True
             try:
-                proc = subprocess.Popen(
-                    argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                    start_new_session=True,  # own process group: killpg reaches its children too
-                )  # fmt: skip
+                proc = subprocess.Popen(argv, **popen_kwargs)
             except FileNotFoundError:
                 return ShortcutResult(name, False, error="not_found", stderr=f"{argv[0]} not found")
             except OSError as exc:
@@ -120,6 +141,22 @@ class ShortcutRunner:
                     pass
 
     def _kill_group(self, proc: subprocess.Popen[bytes]) -> bytes:
+        if os.name == "nt":
+            err = b""
+            try:
+                proc.terminate()
+                _, err = proc.communicate(timeout=self.kill_grace_s)
+            except subprocess.TimeoutExpired:
+                pass
+            except (OSError, ValueError):
+                pass
+            _taskkill_tree(proc.pid)
+            try:
+                _, more = proc.communicate(timeout=2.0)
+                err = (err or b"") + (more or b"")
+            except (subprocess.TimeoutExpired, OSError, ValueError):
+                pass
+            return err or b""
         pgid = proc.pid  # start_new_session: the child leads its own group
         _killpg(pgid, signal.SIGTERM)
         err = b""

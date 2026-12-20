@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
-from core.config import DEFAULT_SNAPSHOT_FILE, AmadeusConfig
+from core.config import AmadeusConfig, platform_snapshot_file
 from core.events import CalendarEntry, CalendarSource, FileCalendar, StubCalendar
 
 _TODAY_LOCK = threading.Lock()
@@ -28,7 +28,7 @@ def calendar_from_config(cfg: AmadeusConfig) -> CalendarSource | None:
     if use_stub:
         return StubCalendar.from_json(cfg.resolve(c.stub_file)) if c.stub_file else StubCalendar()
     if c.source == "file" or c.snapshot_file:
-        return FileCalendar(cfg.resolve(c.snapshot_file or DEFAULT_SNAPSHOT_FILE), max_age_s=c.snapshot_max_age_s)
+        return FileCalendar(cfg.resolve(platform_snapshot_file(c.snapshot_file)), max_age_s=c.snapshot_max_age_s)
     return None
 
 

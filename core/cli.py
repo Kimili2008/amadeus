@@ -155,10 +155,24 @@ def build_live_sources(
                 lead_times_min=cfg.calendar.lead_times_min, interval_s=cfg.calendar.poll_interval_s,
             )
         )  # fmt: skip
-    if platform != "darwin":
-        print("warning: macOS activity sources are disabled on this platform", file=sys.stderr)
-        return sources
     fa, idle = cfg.sources.front_app, cfg.sources.idle
+    if platform == "win32":
+        from core.win_sources import build_win_front_app_source, build_win_idle_source
+
+        if fa.enabled:
+            sources.append(
+                build_win_front_app_source(
+                    clock, interval_s=fa.poll_interval_s, dwell_s=fa.dwell_s,
+                    include_window_titles=fa.include_window_titles,
+                    emit_on_title_change=fa.emit_on_title_change, ignore_apps=fa.ignore_apps,
+                )
+            )
+        if idle.enabled:
+            sources.append(build_win_idle_source(clock, interval_s=idle.poll_interval_s, threshold_s=idle.threshold_s))
+        return sources
+    if platform != "darwin":
+        print("warning: OS activity sources are disabled on this platform", file=sys.stderr)
+        return sources
     if fa.enabled:
         sources.append(
             FrontAppSource(

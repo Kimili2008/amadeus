@@ -137,7 +137,8 @@ def test_repo_config_uses_app_snapshot() -> None:
     from core.config import load_config
 
     cal = calendar_from_config(load_config())
-    assert isinstance(cal, FileCalendar) and "Application Support/Amadeus" in str(cal.path)
+    folder = "AppData/Local/Amadeus" if sys.platform == "win32" else "Application Support/Amadeus"
+    assert isinstance(cal, FileCalendar) and folder in cal.path.as_posix()
 
 
 # --- context / agenda -----------------------------------------------------------------

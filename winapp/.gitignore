@@ -1,0 +1,10 @@
+.venv/
+desktop/.venv/
+desktop/data/
+winlock/data/
+logs/
+backups/
+keys.env
+*.lnk
+__pycache__/
+.pytest_cache/

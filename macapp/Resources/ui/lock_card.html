@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Amadeus — study lock</title>
+<link rel="stylesheet" href="b.css">
+<style>
+  body.lock { width: 420px; min-height: 300px; background: transparent; }
+  .shell.lockshell { width: 420px; border-radius: 10px; padding: 8px; background: linear-gradient(180deg, #3a3d45, #25272c); border: 1px solid #101114; box-shadow: 0 22px 54px rgba(0,0,0,.75); }
+  .lcd.locklcd { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--lcd-faint); padding-bottom: 6px; font: 12px var(--dot); color: var(--lcd-dim); }
+  .title { font: 20px/26px var(--dot); letter-spacing: .08em; }
+  .desc { font: 13px/19px var(--dot); color: var(--lcd-dim); text-shadow: none; }
+  .cats { display: flex; flex-wrap: wrap; gap: 5px; }
+  .cat { font: 11px/18px var(--dot); padding: 1px 6px; border: 1px solid var(--lcd-faint); color: var(--lcd); }
+  .cnt { font: 28px/1 var(--seg); text-align: center; padding: 6px 0; color: var(--lcd); }
+  .err { font: 12px/18px var(--dot); color: var(--err); border: 1px solid var(--err); padding: 6px 8px; }
+  .btns { display: flex; gap: 10px; margin-top: 4px; }
+  .btn { flex: 1; text-align: center; padding: 8px 10px; font: 14px var(--dot); border: 1px solid var(--lcd-dim); cursor: pointer; letter-spacing: .08em; }
+  .btn.pri { background: rgba(255,180,60,.18); border-color: var(--lcd); color: var(--lcd); }
+  .btn:hover { border-color: var(--lcd); }
+</style>
+<script src="bridge.js"></script>
+</head>
+<body class="lock" data-page="lock_card">
+  <div class="shell lockshell">
+    <div class="lcd locklcd" id="panel">
+      <div class="hdr"><span>STUDY LOCK</span><span class="clk">--:--</span></div>
+      <div class="title" id="lTitle">2-HOUR STUDY LOCK</div>
+      <div class="desc" id="lDesc">Distracting sites will be blocked via Windows hosts until the timer ends.</div>
+      <div class="cats" id="lCats"></div>
+      <div class="cnt" id="lCnt" style="display:none">00:05</div>
+      <div class="err" id="lErr" style="display:none"></div>
+      <div class="btns" id="lBtns">
+        <div class="btn pri" data-btn="lockConfirm" id="btnConfirm">CONFIRM (2H)</div>
+        <div class="btn" data-btn="lockCancel" id="btnCancel">CANCEL</div>
+      </div>
+    </div>
+  </div>
+<script>
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const E = AM.esc;
+
+  function render(s) {
+    const lc = (s && s.lockCard) || {};
+    const phase = lc.phase || "card";
+    const cats = lc.categories || ["social", "video", "games", "shopping", "news"];
+    $("#lCats").innerHTML = cats.map((c) => `<span class="cat">${E(c)}</span>`).join("");
+
+    if (phase === "countdown") {
+      $("#lTitle").textContent = "LOCKING SOON";
+      $("#lDesc").textContent = "Locking until " + (lc.endsAt || "--:--") + ". You can still cancel now.";
+      $("#lCnt").style.display = "";
+      $("#lCnt").textContent = "00:0" + Math.max(0, lc.countdown || 0);
+      $("#lErr").style.display = "none";
+      $("#btnConfirm").style.display = "none";
+      $("#btnCancel").textContent = "CANCEL";
+    } else if (phase === "locked") {
+      $("#lTitle").textContent = "LOCK ACTIVE";
+      $("#lDesc").textContent = "Focus lock active until " + (lc.endsAt || "--:--") + ".";
+      $("#lCnt").style.display = "";
+      $("#lCnt").textContent = lc.remaining || "LOCKED";
+      $("#lErr").style.display = "none";
+      $("#btnConfirm").style.display = "none";
+      $("#btnCancel").textContent = "CLOSE";
+    } else if (phase === "error") {
+      $("#lTitle").textContent = "LOCK FAILED";
+      $("#lDesc").textContent = "Could not apply the Windows study lock.";
+      $("#lCnt").style.display = "none";
+      $("#lErr").style.display = "";
+      $("#lErr").textContent = lc.error || "Check that winlock service is running as Administrator.";
+      $("#btnConfirm").style.display = "";
+      $("#btnConfirm").textContent = "RETRY";
+      $("#btnCancel").textContent = "CLOSE";
+    } else {
+      $("#lTitle").textContent = "2-HOUR STUDY LOCK";
+      $("#lDesc").textContent = "Lock distracting sites until " + (lc.endsAt || "--:--") + "?";
+      $("#lCnt").style.display = "none";
+      $("#lErr").style.display = "none";
+      $("#btnConfirm").style.display = "";
+      $("#btnConfirm").textContent = "CONFIRM (2H)";
+      $("#btnCancel").textContent = "CANCEL";
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-btn]");
+    if (!b) return;
+    const act = b.dataset.btn;
+    const lc = (AM.state && AM.state.lockCard) || {};
+    if (act === "lockCancel" && (lc.phase === "locked" || lc.phase === "error")) {
+      AM.send("lockClose");
+    } else {
+      AM.send(act);
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") AM.send("lockCancel");
+    else if (e.key === "Enter") AM.send("lockConfirm");
+  });
+
+  AM.onState(render);
+})();
+</script>
+</body>
+</html>
