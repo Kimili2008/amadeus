@@ -1,0 +1,1686 @@
+diff --git a/app/Sources/FreefallClient/Capture.swift b/app/Sources/FreefallClient/Capture.swift
+index 0de3265..dbcbc72 100644
+--- a/app/Sources/FreefallClient/Capture.swift
++++ b/app/Sources/FreefallClient/Capture.swift
+@@ -21,6 +21,9 @@ public struct CapturedFrame: Sendable {
+     public var cropped = false
+     /// Target-app capture: how many of the app's windows the frame shows.
+     public var windows: Int?
++    /// Client-only (never on the wire): the exact changed cells since the
++    /// previous sent frame, nil when unknown (Amadeus patch, stale-latency).
++    public var changeMask: ChangeMask? = nil
+ 
+     public var mapping: Mapping { Mapping(shotW: width, shotH: height, display: display) }
+     public var meta: FrameMeta {
+@@ -361,6 +364,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
+         CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+         guard let grid else { return }
+         let changed = gate.feed(grid, width: w, height: h)
++        if changed != nil { notePending(gate.lastMask) }
+         if changed != nil || clock.now() - lastSent >= options.heartbeat {
+             // An empty rect marks a heartbeat: same picture, nothing to re-check.
+             emit(pb, width: w, height: h, changed: changed ?? [], area: area)
+@@ -439,13 +443,39 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
+         return out
+     }
+ 
++    /// Changes seen since the last sent frame (Amadeus patch, stale-latency).
++    /// A changed frame that was not sent (masking found no window, encoding
++    /// failed) must not vanish from the stale check: its cells ride on the
++    /// next frame that is sent.
++    var pendingChange = false
++    var pendingMask: ChangeMask?
++    var pendingUnknown = false
++
++    func notePending(_ m: ChangeMask?) {
++        pendingChange = true
++        guard let m else { pendingUnknown = true; return }
++        if pendingMask == nil {
++            pendingMask = m
++        } else if pendingMask?.formUnion(m) != true {
++            pendingUnknown = true
++        }
++    }
++
+     func send(_ jpeg: Data, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, windows: Int?) {
+         seq &+= 1
+         let ts = clock.now()
+         lastSent = ts
+         framesSent += 1
+-        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: changed,
+-                              cropped: area != fullDisplay, windows: windows))
++        var rect = changed
++        var mask: ChangeMask?
++        if pendingChange {
++            if !pendingUnknown, let m = pendingMask, m.width == width, m.height == height { mask = m }
++            // A heartbeat carrying unsent changes is not "unchanged".
++            if rect?.isEmpty ?? false { rect = [0, 0, width, height] }
++        }
++        pendingChange = false; pendingMask = nil; pendingUnknown = false
++        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: rect,
++                              cropped: area != fullDisplay, windows: windows, changeMask: mask))
+     }
+ 
+     static func jpeg(_ pb: CVPixelBuffer, quality: Double, context: CIContext) -> Data? {
+diff --git a/app/Sources/FreefallClient/ClientSession.swift b/app/Sources/FreefallClient/ClientSession.swift
+index 2f01894..3d7c3cc 100644
+--- a/app/Sources/FreefallClient/ClientSession.swift
++++ b/app/Sources/FreefallClient/ClientSession.swift
+@@ -233,8 +233,12 @@ public final class ClientSession {
+             let t = UserInputTap(clock: clock)
+             t.tolerance = config.takeoverTolerance
+             t.agentBusy = { [weak self] in self?.acceptsTakeover ?? false }
+-            t.onDecision = { [weak self] d, _ in
+-                DispatchQueue.main.async { self?.userInput(d) }
++            t.onDecision = { [weak self] d, input in
++                DispatchQueue.main.async {
++                    // Amadeus patch (REAL-BUGS): name the input that stopped the task.
++                    if d != .ignore, self?.acceptsTakeover == true { self?.events.log("takeover input \(input.logLine)") }
++                    self?.userInput(d)
++                }
+             }
+             t.onEscape = { [weak self] in
+                 DispatchQueue.main.async { self?.escapePressed() }
+@@ -520,7 +524,7 @@ public final class ClientSession {
+         lastCaptureFailure = nil
+         connection.send(media: MediaFrame(kind: .jpeg, ts: f.ts, seq: f.seq, payload: f.jpeg))
+         send(EventType.mediaFrameMeta, f.meta)
+-        history.record(seq: f.seq, ts: f.ts, changedRect: f.changedRect)
++        history.record(seq: f.seq, ts: f.ts, changedRect: f.changedRect, mask: f.changeMask)
+         frames[f.seq] = f.mapping
+         if frames.count > 64, let oldest = frames.keys.min() { frames[oldest] = nil }
+         latest = f.mapping
+diff --git a/app/Sources/FreefallClient/EventPoster.swift b/app/Sources/FreefallClient/EventPoster.swift
+index 5cfa609..8cca33c 100644
+--- a/app/Sources/FreefallClient/EventPoster.swift
++++ b/app/Sources/FreefallClient/EventPoster.swift
+@@ -133,6 +133,11 @@ public final class CGEventPoster: EventPoster {
+                 let ev = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(stroke.code), keyDown: e.kind == .keyDown)
+             else { throw PostError.createFailed(e.kind.rawValue) }
+             tag(ev, flags: e.flags | stroke.flags)
++            // Amadeus patch (REAL-BUGS): a modifier key (cmd, shift, ...) goes out as a tagged
++            // flagsChanged event, the type a real keyboard sends. Posted as keyDown/keyUp, macOS
++            // rebuilt it into an untagged flagsChanged that the takeover tap read as the user
++            // (a "press cmd+n" stopped its own task with "nack user-input").
++            if Keys.isModifier(key) { ev.type = .flagsChanged }
+             deliver(ev, target)
+             downStrokes[key] = e.kind == .keyDown ? stroke : nil
+         case .unicode:
+diff --git a/app/Sources/FreefallClient/FrameGate.swift b/app/Sources/FreefallClient/FrameGate.swift
+index 9b53f76..1daddce 100644
+--- a/app/Sources/FreefallClient/FrameGate.swift
++++ b/app/Sources/FreefallClient/FrameGate.swift
+@@ -1,5 +1,6 @@
+ import CoreGraphics
+ import Foundation
++import FreefallCore
+ 
+ /// Cheap change detection for screen frames: a dense 256 x 160 luma sample
+ /// grid per frame (one point every ~5 px of a 1280 px frame); a frame counts
+@@ -14,6 +15,9 @@ public struct FrameGate {
+     public static let cols = 256, rows = 160
+     public var threshold: Int
+     public private(set) var last: [UInt8]?
++    /// The cells the last non-nil `feed` found changed (Amadeus patch,
++    /// stale-latency); nil after the first frame or a reset (everything new).
++    public private(set) var lastMask: ChangeMask?
+ 
+     public init(threshold: Int = 6) { self.threshold = threshold }
+ 
+@@ -38,14 +42,18 @@ public struct FrameGate {
+     public mutating func feed(_ grid: [UInt8], width: Int, height: Int) -> [Int]? {
+         guard let prev = last, prev.count == grid.count else {
+             last = grid
++            lastMask = nil
+             return [0, 0, width, height]
+         }
+         var minC = Int.max, minR = Int.max, maxC = -1, maxR = -1
++        var mask = ChangeMask(cols: Self.cols, rows: Self.rows, width: width, height: height)
+         for i in 0..<grid.count where abs(Int(grid[i]) - Int(prev[i])) > threshold {
+             let r = i / Self.cols, c = i % Self.cols
+             minC = min(minC, c); maxC = max(maxC, c); minR = min(minR, r); maxR = max(maxR, r)
++            mask.set(col: c, row: r)
+         }
+         guard maxC >= 0 else { return nil }
++        lastMask = mask
+         // Keep the baseline until a change is reported so successive small
+         // updates can accumulate instead of disappearing into heartbeats.
+         last = grid
+@@ -54,5 +62,5 @@ public struct FrameGate {
+         return [x, y, Int(Double(maxC + 1) * cw) - x, Int(Double(maxR + 1) * rh) - y]
+     }
+ 
+-    public mutating func reset() { last = nil }
++    public mutating func reset() { last = nil; lastMask = nil }
+ }
+diff --git a/app/Sources/FreefallClient/InputTap.swift b/app/Sources/FreefallClient/InputTap.swift
+index b827ba3..dd0f173 100644
+--- a/app/Sources/FreefallClient/InputTap.swift
++++ b/app/Sources/FreefallClient/InputTap.swift
+@@ -45,7 +45,8 @@ public final class UserInputTap {
+         let p = isKey ? nil : Optional(event.location)
+         let flags = kind == .flagsChanged ? Optional(event.flags.rawValue & modifierMask) : nil
+         return ObservedInput(kind: kind, keyCode: code, userData: event.getIntegerValueField(.eventSourceUserData), time: time,
+-                             x: p.map { Double($0.x) }, y: p.map { Double($0.y) }, flags: flags)
++                             x: p.map { Double($0.x) }, y: p.map { Double($0.y) }, flags: flags,
++                             sourcePID: event.getIntegerValueField(.eventSourceUnixProcessID))
+     }
+ 
+     /// The device-independent modifier bits: caps lock, shift, control,
+diff --git a/app/Sources/FreefallCore/Safety.swift b/app/Sources/FreefallCore/Safety.swift
+index 10ea52b..c71eb2d 100644
+--- a/app/Sources/FreefallCore/Safety.swift
++++ b/app/Sources/FreefallCore/Safety.swift
+@@ -50,9 +50,14 @@ public struct ObservedInput: Equatable, Sendable {
+     /// Modifier state after a `flagsChanged` event (device-independent
+     /// modifier bits of its CGEventFlags), when known.
+     public var flags: UInt64?
++    /// Amadeus patch (REAL-BUGS): kCGEventSourceUnixProcessID of the event (0 for hardware input).
++    public var sourcePID: Int64
++    /// Amadeus patch (REAL-BUGS): this process's pid, so an event it posted counts as ours even
++    /// when the system rebuilt it without our user-data tag.
++    public static let ownPID = Int64(ProcessInfo.processInfo.processIdentifier)
+ 
+     public init(kind: Kind, keyCode: UInt16? = nil, userData: Int64 = 0, time: Double, x: Double? = nil, y: Double? = nil,
+-                flags: UInt64? = nil) {
++                flags: UInt64? = nil, sourcePID: Int64 = 0) {
+         self.kind = kind
+         self.keyCode = keyCode
+         self.userData = userData
+@@ -60,9 +65,19 @@ public struct ObservedInput: Equatable, Sendable {
+         self.x = x
+         self.y = y
+         self.flags = flags
++        self.sourcePID = sourcePID
+     }
+ 
+-    public var isOurs: Bool { userData == Freefall.eventTag }
++    public var isOurs: Bool { userData == Freefall.eventTag || (sourcePID != 0 && sourcePID == Self.ownPID) }
++
++    /// One line for the client log when this input stops a task.
++    public var logLine: String {
++        var s = "kind=\(kind.rawValue) user=\(userData) pid=\(sourcePID)"
++        if let keyCode { s += " key=\(keyCode)" }
++        if let flags { s += String(format: " flags=0x%llx", flags) }
++        if let x, let y { s += " at=\(Int(x)),\(Int(y))" }
++        return s
++    }
+ }
+ 
+ /// Decides what user input means for a running agent (user priority rules).
+@@ -188,6 +203,54 @@ public enum PointerTolerance: String, CaseIterable, Codable, Sendable {
+     }
+ }
+ 
++/// Which sample cells of a frame changed (Amadeus patch, stale-latency): a
++/// `cols` x `rows` bit grid over a `width` x `height` frame. The wire only
++/// carries one bounding rect per frame, and the union of two small distant
++/// changes (a clock tick and an animating window) spans most of the screen;
++/// the client keeps this mask so the stale check sees only what really moved.
++public struct ChangeMask: Equatable, Sendable {
++    public let cols: Int, rows: Int, width: Int, height: Int
++    public private(set) var bits: [UInt64]
++
++    public init(cols: Int, rows: Int, width: Int, height: Int) {
++        self.cols = cols; self.rows = rows; self.width = width; self.height = height
++        bits = [UInt64](repeating: 0, count: (cols * rows + 63) / 64)
++    }
++
++    public var isEmpty: Bool { bits.allSatisfy { $0 == 0 } }
++
++    public mutating func set(col: Int, row: Int) {
++        let i = row * cols + col
++        bits[i >> 6] |= 1 << UInt64(i & 63)
++    }
++
++    public func isSet(col: Int, row: Int) -> Bool {
++        let i = row * cols + col
++        return bits[i >> 6] & (1 << UInt64(i & 63)) != 0
++    }
++
++    /// Same grid: OR in `other`'s cells. A different grid cannot be merged.
++    public mutating func formUnion(_ other: ChangeMask) -> Bool {
++        guard other.cols == cols, other.rows == rows, other.width == width, other.height == height else { return false }
++        for i in bits.indices { bits[i] |= other.bits[i] }
++        return true
++    }
++
++    /// True when a changed cell lies within `radius` frame pixels of (x, y).
++    /// A cell is the area its sample point stands for, so a change is found
++    /// whenever its sample point falls in the box.
++    public func touches(x: Int, y: Int, radius: Int) -> Bool {
++        guard width > 0, height > 0 else { return true }
++        let c0 = max(0, (x - radius) * cols / width), c1 = min(cols - 1, (x + radius) * cols / width)
++        let r0 = max(0, (y - radius) * rows / height), r1 = min(rows - 1, (y + radius) * rows / height)
++        guard c0 <= c1, r0 <= r1 else { return false }
++        for r in r0...r1 {
++            for c in c0...c1 where isSet(col: c, row: r) { return true }
++        }
++        return false
++    }
++}
++
+ /// Stale-target check (PROTOCOL.md "Ordering and freshness"): drop a command
+ /// whose frame is older than `staleMs` when the screen changed since.
+ public struct FrameHistory: Sendable {
+@@ -195,6 +258,8 @@ public struct FrameHistory: Sendable {
+         public var seq: UInt32
+         public var ts: Double
+         public var changedRect: [Int]?
++        /// The exact changed cells, when the capture knows them.
++        public var mask: ChangeMask? = nil
+     }
+ 
+     public var staleMs: Double
+@@ -206,8 +271,8 @@ public struct FrameHistory: Sendable {
+         self.capacity = capacity
+     }
+ 
+-    public mutating func record(seq: UInt32, ts: Double, changedRect: [Int]?) {
+-        entries.append(Entry(seq: seq, ts: ts, changedRect: changedRect))
++    public mutating func record(seq: UInt32, ts: Double, changedRect: [Int]?, mask: ChangeMask? = nil) {
++        entries.append(Entry(seq: seq, ts: ts, changedRect: changedRect, mask: mask))
+         if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
+     }
+ 
+@@ -215,8 +280,12 @@ public struct FrameHistory: Sendable {
+ 
+     /// True when the command written against `seq` should be dropped. `point`
+     /// is the command's target in frame pixels; when given, only changes that
+-    /// touch a small box around it count.
+-    public func isStale(seq: UInt32?, now: Double, point: (x: Int, y: Int)? = nil, radius: Int = 48) -> Bool {
++    /// touch a small box around it count: `maskRadius` around the point when
++    /// the frame's exact changed cells are known (anything changing at the
++    /// target itself, a dialog over it, a layout shift), else the coarser
++    /// `radius` around the one changed rect the frame reported.
++    public func isStale(seq: UInt32?, now: Double, point: (x: Int, y: Int)? = nil, radius: Int = 48,
++                        maskRadius: Int = 16) -> Bool {
+         guard let seq, let base = entries.first(where: { $0.seq == seq }) else { return false }
+         guard (now - base.ts) * 1000 > staleMs else { return false }
+         let later = entries.filter { $0.seq > seq }
+@@ -225,6 +294,10 @@ public struct FrameHistory: Sendable {
+         for e in later {
+             guard let r = e.changedRect else { return true }  // unknown region: assume it changed
+             if r.isEmpty { continue }  // heartbeat: nothing changed since the previous frame
++            if let m = e.mask {
++                if m.touches(x: p.x, y: p.y, radius: maskRadius) { return true }
++                continue
++            }
+             guard r.count == 4 else { return true }
+             let hit = p.x + radius >= r[0] && p.x - radius <= r[0] + r[2] && p.y + radius >= r[1] && p.y - radius <= r[1] + r[3]
+             if hit { return true }
+diff --git a/app/Tests/FreefallClientTests/FrameGateDriftTests.swift b/app/Tests/FreefallClientTests/FrameGateDriftTests.swift
+index 0b0b064..76e3284 100644
+--- a/app/Tests/FreefallClientTests/FrameGateDriftTests.swift
++++ b/app/Tests/FreefallClientTests/FrameGateDriftTests.swift
+@@ -14,4 +14,21 @@ struct FrameGateDriftTests {
+         #expect(gate.feed(grid, width: 1280, height: 800) == [45, 50, 5, 5])
+         #expect(gate.feed(grid, width: 1280, height: 800) == nil)
+     }
++
++    // Amadeus patch (stale-latency): the mask holds only the cells that moved.
++    @Test func recordsTheExactChangedCells() {
++        var gate = FrameGate(threshold: 6)
++        var grid = [UInt8](repeating: 80, count: FrameGate.cols * FrameGate.rows)
++        _ = gate.feed(grid, width: 1280, height: 800)
++        #expect(gate.lastMask == nil)  // first frame: everything is new
++        grid[1 * FrameGate.cols + 250] = 200
++        grid[155 * FrameGate.cols + 5] = 200
++        let rect = gate.feed(grid, width: 1280, height: 800)
++        #expect(rect == [25, 5, 1230, 775])
++        let m = try! #require(gate.lastMask)
++        #expect(m.isSet(col: 250, row: 1) && m.isSet(col: 5, row: 155))
++        #expect(!m.touches(x: 640, y: 400, radius: 16))
++        gate.reset()
++        #expect(gate.lastMask == nil)
++    }
+ }
+diff --git a/app/Tests/FreefallCoreTests/SafetyTests.swift b/app/Tests/FreefallCoreTests/SafetyTests.swift
+index 4241bb6..a36fbe9 100644
+--- a/app/Tests/FreefallCoreTests/SafetyTests.swift
++++ b/app/Tests/FreefallCoreTests/SafetyTests.swift
+@@ -91,6 +91,18 @@ import Testing
+         #expect(a.observe(ObservedInput(kind: .flagsChanged, time: 3, flags: command), agentBusy: true) == .interrupt)
+     }
+ 
++    // Amadeus patch (REAL-BUGS): an event this process posted counts as ours even without the
++    // tag; hardware input (pid 0) and other processes still interrupt.
++    @Test func ownProcessEventsWithoutTagDoNotInterrupt() {
++        let command: UInt64 = 0x100000
++        var a = InputArbiter()
++        #expect(a.observe(ObservedInput(kind: .flagsChanged, time: 1, flags: command, sourcePID: ObservedInput.ownPID), agentBusy: true) == .ignore)
++        #expect(a.observe(ObservedInput(kind: .keyDown, keyCode: 45, time: 1.1, sourcePID: ObservedInput.ownPID), agentBusy: true) == .ignore)
++        #expect(a.observe(ObservedInput(kind: .keyDown, keyCode: 45, time: 2, sourcePID: 0), agentBusy: true) == .interrupt)
++        #expect(a.observe(ObservedInput(kind: .mouseDown, time: 3, sourcePID: ObservedInput.ownPID + 1), agentBusy: true) == .interrupt)
++        #expect(a.observe(ObservedInput(kind: .flagsChanged, time: 4, flags: command, sourcePID: 0), agentBusy: true) == .interrupt)
++    }
++
+     @Test func flagsChangedWithoutKnownStateStillInterrupts() {
+         var a = InputArbiter()
+         #expect(a.observe(ObservedInput(kind: .flagsChanged, time: 1), agentBusy: true) == .interrupt)
+@@ -144,4 +156,42 @@ import Testing
+         h.record(seq: 4, ts: 2.5, changedRect: nil)  // unknown region still counts
+         #expect(h.isStale(seq: 1, now: 3.0, point: (100, 100)))
+     }
++
++    // Amadeus patch (stale-latency): two small distant changes report one
++    // union rect over most of the screen; the mask keeps them apart.
++    @Test func changeMaskIgnoresDistantChangesInsideTheUnionRect() {
++        var m = ChangeMask(cols: 256, rows: 160, width: 1280, height: 800)
++        m.set(col: 250, row: 1)    // menu-bar clock, top right (~1250, 7)
++        m.set(col: 5, row: 155)    // an animation, bottom left (~27, 777)
++        var h = FrameHistory(staleMs: 1500)
++        h.record(seq: 1, ts: 0.0, changedRect: nil)
++        h.record(seq: 2, ts: 1.0, changedRect: [25, 5, 1230, 780], mask: m)
++        // Target in the middle: inside the union rect, but nothing moved there.
++        #expect(!h.isStale(seq: 1, now: 3.0, point: (640, 400)))
++        // A neighbouring button 45 px away finishing its press animation.
++        var n = ChangeMask(cols: 256, rows: 160, width: 1280, height: 800)
++        n.set(col: 132, row: 63)   // ~(662, 317)
++        h.record(seq: 3, ts: 1.5, changedRect: [660, 315, 5, 5], mask: n)
++        #expect(!h.isStale(seq: 1, now: 3.0, point: (709, 342)))
++        // A change at the target itself still refuses the click.
++        #expect(h.isStale(seq: 1, now: 3.0, point: (664, 319)))
++        #expect(h.isStale(seq: 1, now: 3.0, point: (1250, 10)))
++        // Young commands are never stale.
++        #expect(!h.isStale(seq: 1, now: 1.2, point: (664, 319)))
++    }
++
++    @Test func changeMaskUnion() {
++        var a = ChangeMask(cols: 256, rows: 160, width: 1280, height: 800)
++        var b = a
++        b.set(col: 10, row: 10)
++        #expect(a.isEmpty)
++        let merged = a.formUnion(b)
++        #expect(merged)
++        #expect(a.isSet(col: 10, row: 10))
++        #expect(a.touches(x: 52, y: 52, radius: 4))
++        #expect(!a.touches(x: 200, y: 200, radius: 16))
++        let other = ChangeMask(cols: 256, rows: 160, width: 640, height: 400)
++        let mismatched = a.formUnion(other)
++        #expect(!mismatched)
++    }
+ }
+diff --git a/src/freefall/act/events.py b/src/freefall/act/events.py
+index 2510407..505d28f 100644
+--- a/src/freefall/act/events.py
++++ b/src/freefall/act/events.py
+@@ -70,6 +70,34 @@ SCROLL_PX_PER_LINE = 40
+ TYPE_CHUNK = 20  # CGEventKeyboardSetUnicodeString handles up to 20 UTF-16 units
+ 
+ 
++# Amadeus patch (SKYDIVE-FIX): a drag that native AppKit / Metal / OpenGL views (games, 3D boards, canvases)
++# accept. They miss a press that moves at once or a release that comes with the last move: hover first, hold
++# still after the press, move in small even steps, settle at the drop point, then let go.
++DRAG_HOVER_MS = 40
++DRAG_DWELL_MS = 100  # press-and-hold after mouse-down (80-120 ms)
++DRAG_STEPS_MIN = 12
++DRAG_STEPS_MAX = 30
++DRAG_STEP_PX = 24  # about one LeftMouseDragged per 24 px of travel
++DRAG_STEP_MS = 14
++DRAG_SETTLE_MS = 90  # at the drop point, before mouse-up
++
++
++def drag_events(x1: float, y1: float, x2: float, y2: float, *, flags: int = 0) -> list[OSEvent]:
++    dist = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
++    steps = max(DRAG_STEPS_MIN, min(DRAG_STEPS_MAX, round(dist / DRAG_STEP_PX)))
++    evs = [OSEvent("mouse_move", x1, y1, flags=flags), OSEvent("sleep", ms=DRAG_HOVER_MS),
++           OSEvent("mouse_down", x1, y1, flags=flags), OSEvent("sleep", ms=DRAG_DWELL_MS)]
++    for i in range(1, steps + 1):
++        t = i / steps
++        t = t * t * (3 - 2 * t)  # smoothstep: eases out of the press and into the drop
++        evs.append(OSEvent("mouse_drag", x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, flags=flags))
++        evs.append(OSEvent("sleep", ms=DRAG_STEP_MS))
++    evs.append(OSEvent("mouse_drag", x2, y2, flags=flags))  # one more at the exact drop point
++    evs.append(OSEvent("sleep", ms=DRAG_SETTLE_MS))
++    evs.append(OSEvent("mouse_up", x2, y2, flags=flags))
++    return evs
++
++
+ def plan_events(cmd: Command, mapping: Mapping | None, held: HeldState) -> list[OSEvent]:
+     """Translate one command. Mutates `held` for hold/release."""
+     a = cmd.args
+@@ -95,15 +123,7 @@ def plan_events(cmd: Command, mapping: Mapping | None, held: HeldState) -> list[
+         return evs
+ 
+     if v == "drag":
+-        x1, y1 = mapping.to_global(a["x1"], a["y1"])
+-        x2, y2 = mapping.to_global(a["x2"], a["y2"])
+-        evs = [OSEvent("mouse_move", x1, y1, flags=f), OSEvent("mouse_down", x1, y1, flags=f), OSEvent("sleep", ms=50)]
+-        steps = 8
+-        for i in range(1, steps + 1):
+-            evs.append(OSEvent("mouse_drag", x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps, flags=f))
+-            evs.append(OSEvent("sleep", ms=12))
+-        evs.append(OSEvent("mouse_up", x2, y2, flags=f))
+-        return evs
++        return drag_events(*mapping.to_global(a["x1"], a["y1"]), *mapping.to_global(a["x2"], a["y2"]), flags=f)
+ 
+     if v == "scroll":
+         x, y = mapping.to_global(a["x"], a["y"])
+@@ -183,5 +203,7 @@ def release_all(held: HeldState) -> list[OSEvent]:
+         held.button = None
+     while held.keys:
+         k = held.keys.pop()
++        if k not in KEY_CODES:  # Amadeus patch (CONTINUOUS-TASK): a name with no key code (e.g. "mouse_left")
++            continue
+         evs.append(OSEvent("key_up", keycode=KEY_CODES[k], key=k, flags=held.flags))
+     return evs
+diff --git a/src/freefall/amadeus_hook.py b/src/freefall/amadeus_hook.py
+new file mode 100644
+--- /dev/null
++++ b/src/freefall/amadeus_hook.py
+@@ -0,0 +1,115 @@
++"""Amadeus hook (vendor patch, applied by the Amadeus screen setup script; not upstream).
++
++When FREEFALL_AMADEUS_HOOK (a loopback URL) and FREEFALL_AMADEUS_HOOK_TOKEN are set, the safety gate asks
++that URL before every command line ("check"), routes every confirmation to it instead of the client
++("confirm"), and reports each posted command with its screen point ("acting"), each mutating command's
++outcome ("result"), each model call's token usage ("usage"), each planner `say` line ("say", so a question
++reaches the user's voice) and each task's final status ("outcome": done | asked | unverified | max_turns | ...).
++The brain's own planning is upstream's (no extra waits, prompt edits or done shortcuts). FREEFALL_AMADEUS_AX_FIRST=1 sends a planner turn
++without the screenshot when the accessibility table is enough ("blind" turn: pixel lines are refused). Unset:
++Freefall behaves as upstream. Unreachable while set: checks and confirmations fail closed (deny).
++"""
++
++import asyncio
++import json
++import os
++import urllib.request
++
++ENV_URL = "FREEFALL_AMADEUS_HOOK"
++ENV_TOKEN = "FREEFALL_AMADEUS_HOOK_TOKEN"
++ENV_AX_FIRST = "FREEFALL_AMADEUS_AX_FIRST"
++AX_MIN_ELEMENTS = 5  # a table this small is not enough to act on without the screenshot
++BLIND_NOTE = ("No screenshot this turn (saving tokens): only the accessibility table. Act with #N element lines "
++              "or open/press/type lines; pixel coordinates are refused. If the table is not enough, write only "
++              "`wait 100`: the next turn has the screenshot.")
++BLIND_DENY = "no screenshot this turn: use #N element lines (the next turn has the screenshot)"
++blind = False  # the current planner turn was sent without the screenshot
++carded = False  # BRIEF-D: the user was just shown a confirm card (amadeus_opt ends the batch)
++
++
++def ax_first() -> bool:
++    return enabled() and os.environ.get(ENV_AX_FIRST, "") == "1"
++
++
++def enabled() -> bool:
++    url = os.environ.get(ENV_URL, "")
++    return url.startswith("http://127.0.0.1:")
++
++
++def _post(kind: str, payload: dict, timeout: float) -> dict:
++    url = os.environ.get(ENV_URL, "")
++    token = os.environ.get(ENV_TOKEN, "")
++    body = json.dumps({"kind": kind, **payload}, default=str).encode()
++    req = urllib.request.Request(
++        url, data=body, method="POST",
++        headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
++    )
++    try:
++        with urllib.request.urlopen(req, timeout=timeout) as r:
++            out = json.loads(r.read() or b"{}")
++            return out if isinstance(out, dict) else {"error": "bad_reply"}
++    except Exception:
++        return {"error": "hook_unreachable"}
++
++
++async def call(kind: str, payload: dict, timeout: float) -> dict:
++    return await asyncio.to_thread(_post, kind, payload, timeout)
++
++
++def fire(kind: str, payload: dict) -> None:
++    """Fire and forget (state events); never blocks the command. Unset hook: nothing is sent."""
++    if not enabled():
++        return
++    try:
++        asyncio.get_running_loop().create_task(call(kind, payload, 2.0))
++    except RuntimeError:
++        pass
++
++
++def screen_point(x, y, frame, displays):
++    """Frame pixels -> global screen points (inverse of instant.pointer_in_frame), or None."""
++    try:
++        region = frame.meta.get("region")
++        if isinstance(region, list) and len(region) == 4:
++            ox, oy, w_pt, h_pt = (float(v) for v in region)
++        else:
++            d = displays.get(frame.meta.get("display"))
++            if not d:
++                return None
++            ox, oy = float(d["origin"][0]), float(d["origin"][1])
++            w_pt, h_pt = float(d["width_pt"]), float(d["height_pt"])
++        if not (frame.width > 0 and frame.height > 0):
++            return None
++        return round(ox + float(x) * w_pt / frame.width, 1), round(oy + float(y) * h_pt / frame.height, 1)
++    except (TypeError, ValueError, KeyError, IndexError, AttributeError):
++        return None
++
++
++def held_keys(names) -> list[str]:
++    """CONTINUOUS-TASK: the client's `held` report names the mouse button too ("mouse_left"). Only keyboard
++    keys belong in the executor's HeldState.keys (they are looked up in KEY_CODES on release): upstream copied
++    the whole list, so a run that ended with the button down failed with KeyError: 'mouse_left'."""
++    return [k for k in (names or []) if isinstance(k, str) and not k.startswith("mouse")]
++
++
++# CONTINUOUS-TASK: in Drive mode the user touching the mouse or keyboard pauses a running task instead of ending
++# it (as Freefall's local loop does: interrupt, wait for the user to be idle, re-check the screen, go on). Esc
++# twice, a spoken stop, or several takeovers in a short time still end it.
++TAKEOVER_ERROR = "user_input"  # the in-flight line the client dropped when the user took over
++TAKEOVER_IDLE_S = 3.0  # quiet time after the last takeover before the task resumes
++TAKEOVER_LIMIT = 3  # takeovers within TAKEOVER_WINDOW_S that end the task (the user wants the controls)
++TAKEOVER_WINDOW_S = 30.0
++TAKEOVER_NOTE = "The user moved the mouse or typed, so your last lines did not run. Re-check the screen before acting."
++# NATIVE-SKYDIVE: one continuous mouse slide reaches the brain as several nacks a few ms apart (the client re-arms
++# its latch on resume). A takeover within TAKEOVER_DEBOUNCE_S of the previous takeover or of a resume is the same
++# movement: it still pauses, but it does not count toward TAKEOVER_LIMIT.
++TAKEOVER_DEBOUNCE_S = 1.0
++
++# NATIVE-SKYDIVE: in drive mode `wait MS` is a maximum, not a fixed sleep: it returns once the screen changed and
++# then stayed still for WAIT_QUIET_S (no change at all: the full MS, as upstream). Waits below WAIT_MIN_MS stay
++# plain sleeps (key repeat, short UI pauses).
++# STALE-LATENCY: `wait 1000` (the planner's usual post-click wait) is now adaptive too (was `> 1000`), and the
++# quiet window is 0.5 s (was 1.0 s: two frame intervals at the 4 fps change-gated capture is enough to call a
++# UI settled, and a 1.0 s quiet window made every settled wait slower than the fixed sleep it replaced).
++WAIT_MIN_MS = 1000
++WAIT_QUIET_S = 0.5
+diff --git a/src/freefall/amadeus_opt.py b/src/freefall/amadeus_opt.py
+new file mode 100644
+--- /dev/null
++++ b/src/freefall/amadeus_opt.py
+@@ -0,0 +1,493 @@
++"""Amadeus optimizations (vendor patch, not upstream): fewer input tokens per screen task. No app names, no word lists.
++
++FREEFALL_AMADEUS_OPT holds one JSON object from the Amadeus core (config screen.optimization). It only counts while the
++Amadeus hook is set; unset or unreadable: everything here is off and Freefall behaves as upstream.
++
++- delta: after a full screenshot, a planner turn gets only the region that changed (plus what the last turn clicked) at
++  full detail, and a small overview of the whole screen. The model writes coordinates in the crop; `View.map` turns
++  them into whole-screen frame pixels before the safety gate, the logs or the client see them. Anything doubtful
++  (first turn, another app or window, a failure, a large change, a step that changed nothing) gets the full frame.
++- batch: up to N acting lines per turn, with a short settle pause between them. The rest of the turn is dropped when a
++  confirm card was shown, a line was rejected, or the app, the window or the next target changed.
++- caching: cache_control on the static system prompt (OpenRouter), dropped for a model that refuses it. What stays the
++  same for a whole task (the task, how partial screenshots work) then goes into the system prompt: the prompt on its own
++  is shorter than the 1024 tokens endpoints need before they cache anything.
++"""
++
++from __future__ import annotations
++
++import json
++import os
++from dataclasses import dataclass, field
++from io import BytesIO
++
++from PIL import Image, ImageChops
++
++from . import amadeus_hook, draw
++from .commands import COORD_VERBS, GRID, MUTATING, NORM1000, RECT_VERBS, Command, Rejected, format_command
++from .types import Frame
++
++ENV_OPT = "FREEFALL_AMADEUS_OPT"
++SHRINK = 4  # frames are compared at a quarter of their size
++TILE = 8  # one tile = TILE * SHRINK frame pixels (32)
++PIXEL_DIFF = 10  # grey levels; unchanged areas encode the same, so this only has to beat JPEG spill-over
++MINOR_SHARE = 0.15  # a far-away change this small next to the main one (a clock) does not widen the crop
++MIN_SIDE = 0.3  # the crop is at least this share of the screen's width and height
++WINDOW_CHANGE = 0.25  # this share of the screen changed between two batch steps: a window came or went
++MAX_COOLDOWN = 6  # full-frame turns after crops that were not enough (2, 4, 6)
++NEAR = 8  # px: "the same place"
++
++FULL, CROP, LOW = "full", "crop", "low"
++
++OLD_BATCH_LINE = (
++    "- Emit only the next few commands you are confident about (at most 6), then stop. "
++    "You will get a fresh screenshot showing the result."
++)
++
++
++@dataclass(frozen=True)
++class Options:
++    delta: bool = False
++    max_area: float = 0.45
++    pad_px: int = 48
++    overview_px: int = 512
++    refresh_turns: int = 6
++    batch: bool = False
++    max_steps: int = 4
++    settle_ms: int = 300
++    caching: bool = False
++
++
++def options() -> Options:
++    if not amadeus_hook.enabled():
++        return Options()
++    try:
++        raw = json.loads(os.environ.get(ENV_OPT, "") or "{}")
++        known = {k: type(getattr(Options, k))(raw[k]) for k in Options.__dataclass_fields__ if k in raw}
++        return Options(**known)
++    except (ValueError, TypeError, AttributeError):
++        return Options()
++
++
++# ----------------------------------------------------------------------------------------------- what changed
++def _grey(frame: Frame) -> Image.Image:
++    with Image.open(BytesIO(frame.jpeg)) as im:
++        return im.convert("L")
++
++
++def changed_tiles(a: Frame, b: Frame) -> tuple[set[tuple[int, int]], int] | None:
++    """(changed tiles as (column, row), number of tiles) between two frames; None when they cannot be compared."""
++    if (a.width, a.height) != (b.width, b.height):
++        return None
++    if a.jpeg == b.jpeg:
++        return set(), 1
++    try:
++        d = ImageChops.difference(_grey(a).reduce(SHRINK), _grey(b).reduce(SHRINK))
++        # 255 / 64 still rounds to 4, so one changed point marks its tile
++        grid = d.point(lambda v: 255 if v > PIXEL_DIFF else 0).reduce(TILE)
++    except Exception:  # noqa: BLE001 - an unreadable frame: the caller sends the full frame
++        return None
++    data, cols = grid.tobytes(), grid.width
++    return {(i % cols, i // cols) for i, v in enumerate(data) if v}, len(data)
++
++
++def _clusters(tiles: set[tuple[int, int]]) -> list[set[tuple[int, int]]]:
++    """Groups of tiles at most one unchanged tile apart, largest first."""
++    left, out = set(tiles), []
++    while left:
++        todo = [left.pop()]
++        group = set(todo)
++        while todo:
++            x, y = todo.pop()
++            for n in [(x + i, y + j) for i in range(-2, 3) for j in range(-2, 3)]:
++                if n in left:
++                    left.remove(n)
++                    group.add(n)
++                    todo.append(n)
++        out.append(group)
++    return sorted(out, key=len, reverse=True)
++
++
++def _box(tiles, points, w: int, h: int, pad: int) -> tuple[int, int, int, int]:
++    """The tiles and points in frame pixels, padded, at least MIN_SIDE of the screen, moved inside the frame."""
++    t = TILE * SHRINK
++    xs = [v for x, _ in tiles for v in (x * t, (x + 1) * t)] + [p[0] for p in points]
++    ys = [v for _, y in tiles for v in (y * t, (y + 1) * t)] + [p[1] for p in points]
++
++    def side(lo: int, hi: int, size: int) -> tuple[int, int]:
++        lo, hi = lo - pad, hi + pad
++        short = round(size * MIN_SIDE) - (hi - lo)
++        if short > 0:
++            lo, hi = lo - short // 2, hi + short - short // 2
++        if lo < 0:
++            lo, hi = 0, hi - lo
++        if hi > size:
++            lo, hi = lo - (hi - size), size
++        return max(0, int(lo)), int(hi)
++
++    (x0, x1), (y0, y1) = side(min(xs), max(xs), w), side(min(ys), max(ys), h)
++    return x0, y0, x1, y1
++
++
++def _jpeg(im: Image.Image, quality: int = 80) -> bytes:
++    buf = BytesIO()
++    im.convert("RGB").save(buf, "JPEG", quality=quality)
++    return buf.getvalue()
++
++
++# --------------------------------------------------------------------------------------- what the planner sees
++@dataclass
++class View:
++    """The picture of one planner turn. `frame` is the real whole-screen frame, `shown` the one whose pixels the
++    model's coordinates mean (crop: the crop at the frame's own scale), `images` what is sent, in order."""
++
++    kind: str
++    frame: Frame
++    shown: Frame
++    images: list[Frame]
++    why: str = ""
++    box: tuple[int, int, int, int] | None = None
++    note: str = ""
++    short: str = ""  # the note when the system prompt already has PARTIAL_RULES
++
++    @property
++    def area(self) -> float:
++        if self.box is None:
++            return 1.0
++        x0, y0, x1, y1 = self.box
++        return round((x1 - x0) * (y1 - y0) / max(1, self.frame.width * self.frame.height), 3)
++
++    def map(self, cmd, space: str):
++        """A parsed line (coordinates in `shown` pixels) -> whole-screen frame pixels, or Rejected. `source`, which
++        goes back to the model as history, becomes whole-screen too: crops differ from turn to turn."""
++        if self.kind == FULL or not isinstance(cmd, Command):
++            return cmd
++        if cmd.verb in draw.ALL_DRAW_VERBS and cmd.verb not in draw.ELEMENT_DRAW_VERBS and _places(cmd):
++            return Rejected(cmd.as_written, "no drawing on a partial screenshot", cmd.index)
++        if cmd.verb not in COORD_VERBS:
++            return cmd
++        if self.kind == LOW:
++            return Rejected(cmd.as_written, "no coordinates this turn: the next turn has the whole screen", cmd.index)
++        x0, y0 = self.box[0], self.box[1]
++        a = dict(cmd.args)
++        for kx, ky in (("x", "y"), ("x1", "y1"), ("x2", "y2")):
++            if kx in a:
++                a[kx], a[ky] = a[kx] + x0, a[ky] + y0
++                if not (0 <= a[kx] < self.frame.width and 0 <= a[ky] < self.frame.height):
++                    return Rejected(cmd.as_written, "outside the screen", cmd.index)
++        out = Command(cmd.verb, a, "", cmd.index)
++        out.raw = _as_said(format_command(out), cmd)
++        if space == NORM1000:
++            g = dict(a)
++            for k, size in (("x", self.frame.width), ("x1", self.frame.width), ("x2", self.frame.width),
++                            ("y", self.frame.height), ("y1", self.frame.height), ("y2", self.frame.height)):
++                if k in g:
++                    g[k] = round(g[k] * GRID / size)
++            if cmd.verb in RECT_VERBS:
++                g["w"] = round(g["w"] * GRID / self.frame.width)
++                g["h"] = round(g["h"] * GRID / self.frame.height)
++            out.source = _as_said(format_command(Command(cmd.verb, g, "", cmd.index)), cmd)
++        return out
++
++
++def _as_said(line: str, cmd) -> str:
++    """`click X Y` stays `click X Y` (no added "left"), so the repeat guards see the same line in a crop and in full."""
++    return line.removesuffix(" left") if cmd.verb == "click" and "left" not in cmd.as_written.lower() else line
++
++
++def _places(cmd) -> bool:
++    return any(k in cmd.args for k in ("x", "x1", "pts"))
++
++
++def _overview(frame: Frame, px: int) -> Frame:
++    k = min(1.0, px / max(frame.width, frame.height))
++    size = max(1, round(frame.width * k)), max(1, round(frame.height * k))
++    with Image.open(BytesIO(frame.jpeg)) as im:
++        return Frame(_jpeg(im.resize(size, Image.LANCZOS), 70), *size, t=frame.t, seq=frame.seq, label="overview")
++
++
++CROP_NOTE = (
++    "Partial screenshot: the {last}image shows only the region of the screen that changed, at full detail "
++    "({w}x{h} px, from {x} {y} to {x1} {y1} of the {fw}x{fh} px screen).{over} Write every X Y in the "
++    "partial screenshot's own coordinates, its top-left corner is 0 0; they are converted for you. Earlier commands are "
++    "listed in whole-screen coordinates.{minor} If what you need is not in the partial screenshot, write only `wait 100`: "
++    "the next turn has the whole screen."
++)
++PARTIAL_RULES = (
++    "- Some turns show a partial screenshot: only the region of the screen that changed, at full detail, after a small "
++    "overview of the whole screen. The turn's text says so. Then write every X Y in the partial screenshot's own "
++    "coordinates, its top-left corner is 0 0; they are converted for you. Example: the "
++    "partial screenshot starts at 400 300 of the screen and shows a button at its own 50 20: write `click 50 20`, not "
++    "`click 450 320`. Never take coordinates from the overview. "
++    "Earlier commands are always listed in whole-screen coordinates. If what you need is not in the partial screenshot, "
++    "write only `wait 100`: the next turn has the whole screen.\n"
++)
++CROP_SHORT = "Partial screenshot (the last image): {w}x{h} px, from {x} {y} to {x1} {y1} of the {fw}x{fh} px screen.{minor}"
++OVER_NOTE = " The first image is a small overview of the whole screen, for orientation only: never take coordinates from it."
++LOW_NOTE = (
++    "Nothing changed on screen since your last turn, so the image is only a small overview and coordinates are "
++    "refused this turn. Wait, press keys or finish; to click, write only `wait 100`: the next turn has the whole screen."
++)
++
++
++@dataclass
++class Optimizer:
++    """Per-run state, owned by the Brain. With every switch off it changes nothing."""
++
++    opt: Options = field(default_factory=options)
++    _prev: Frame | None = None
++    _prev_app: str | None = None
++    _acted: bool = False
++    _points: list = field(default_factory=list)  # where the last turn's lines landed
++    _still: bool = False  # the last turn already was a "nothing changed" one
++    _streak: int = 0
++    _misses: int = 0
++    _cool: int = 0
++    last: View | None = None
++    # this turn's batch
++    steps: int = 0
++    over: str = ""
++    dropped: bool = False
++    _holding: set = field(default_factory=set)
++    _base_app: str | None = None
++    _base_windows: object = None
++    _base_frame: Frame | None = None
++    _opened: str | None = None  # what this turn opened by name: that app may come to the front
++    _just_opened: bool = False
++    _dropped_holds: set = field(default_factory=set)
++    _clicked: list = field(default_factory=list)
++
++    @property
++    def active(self) -> bool:
++        return self.opt.delta or self.opt.batch
++
++    # --- the picture --------------------------------------------------------------------------------------
++    def view(self, frame: Frame, *, force: str = "", app: str | None = None) -> View:
++        """What this turn's planner sees. `force`: why it must be the whole screen ("" = decide here)."""
++        prev, prev_app, self._prev, self._prev_app = self._prev, self._prev_app, frame, app
++        acted, points = self._acted, self._points
++        self._acted, self._points = False, []
++        v = self._decide(prev, prev_app, frame, force, app, acted, points)
++        if v.kind != LOW:
++            self._still = False
++        self._streak = self._streak + 1 if v.kind != FULL else 0
++        self.last = v
++        return v
++
++    def _decide(self, prev, prev_app, frame, force, app, acted, points) -> View:
++        def full(why: str) -> View:
++            return View(FULL, frame, frame, [frame], why)
++
++        o = self.opt
++        if not o.delta:
++            return full("off")
++        if self._cool > 0:
++            self._cool -= 1
++            return full("cooldown")
++        if force or prev is None:
++            return full(force or "first")
++        if app != prev_app or any(
++            None not in (prev.meta.get(k), frame.meta.get(k)) and prev.meta.get(k) != frame.meta.get(k)
++            for k in ("display", "region", "windows")
++        ):
++            return full("window changed")
++        if self._streak >= o.refresh_turns:
++            return full("refresh")
++        found = changed_tiles(prev, frame)
++        if found is None:
++            return full("not comparable")
++        tiles, _ = found
++        w, h = frame.width, frame.height
++        try:
++            if not tiles:
++                if acted or self._still:  # a step without any effect, or still waiting: look properly
++                    return full("no effect")
++                self._still = True
++                low = _overview(frame, o.overview_px or 512)
++                return View(LOW, frame, low, [low], "no change", note=LOW_NOTE)
++            groups, minor = _clusters(tiles), []
++            box = _box(tiles, points, w, h, o.pad_px)
++            if self._area(box, w, h) > o.max_area and len(groups) > 1:
++                minor = [g for g in groups if len(g) < MINOR_SHARE * len(tiles)]
++                main = [t for g in groups if len(g) >= MINOR_SHARE * len(tiles) for t in g]
++                box = _box(main, points, w, h, o.pad_px) if main else box
++            if self._area(box, w, h) > o.max_area:
++                return full("large change")
++            with Image.open(BytesIO(frame.jpeg)) as im:
++                crop = Frame(_jpeg(im.crop(box)), box[2] - box[0], box[3] - box[1], frame.t, seq=frame.seq, label="crop")
++            images = ([_overview(frame, o.overview_px)] if o.overview_px else []) + [crop]
++        except Exception:  # noqa: BLE001 - never fail a turn over a saving
++            return full("not comparable")
++        at = dict(w=crop.width, h=crop.height, x=box[0], y=box[1], x1=box[2], y1=box[3], fw=w, fh=h,
++                  minor=" Something small also changed elsewhere on the screen." if minor else "")  # fmt: skip
++        note = CROP_NOTE.format(last="second " if o.overview_px else "", over=OVER_NOTE if o.overview_px else "", **at)
++        return View(CROP, frame, crop, images, "changed region", box, note, CROP_SHORT.format(**at))
++
++    @staticmethod
++    def _area(box, w: int, h: int) -> float:
++        return (box[2] - box[0]) * (box[3] - box[1]) / max(1, w * h)
++
++    def end_turn(self, finished: bool) -> bool:
++        """After a turn. True: a partial picture was not enough (no step came of it), show the whole screen next; after
++        several of those, stay with whole screens for a while."""
++        if self.last is None or self.last.kind == FULL:
++            return False
++        if self._acted or finished:
++            self._misses = 0
++            return False
++        self._misses += 1
++        if self.last.kind == CROP:
++            self._cool = min(MAX_COOLDOWN, 2 * self._misses)
++        return True
++
++    # --- the batch ----------------------------------------------------------------------------------------
++    def start_batch(self, frame: Frame, app: str | None) -> None:
++        self.steps, self.over, self.dropped, self._holding, self._opened = 0, "", False, set(), None
++        self._base_app, self._base_windows, self._base_frame = app, frame.meta.get("windows"), frame
++        self._just_opened, self._dropped_holds, self._clicked = False, set(), []
++        amadeus_hook.carded = False
++
++    async def before(self, cmd, brain, frame: Frame) -> str:
++        """Why this line of the turn must not run ("" = run it). A release runs (it lets go of held input) unless its
++        own hold was dropped."""
++        if not self.opt.batch or brain.killswitch.stopped or brain.interrupted.is_set():
++            return ""
++        if cmd.verb == "release":
++            return self.over if cmd.args.get("key") in self._dropped_holds else ""
++        if not self.over and cmd.verb in MUTATING and self.steps and not self._holding:
++            self.over = await self._changed(cmd, brain, frame)
++        if self.dropped or (self.over and cmd.verb in MUTATING):
++            if cmd.verb == "hold":
++                self._dropped_holds.add(cmd.args.get("key"))
++            self.dropped = True  # a later `done` or `say` was planned on this line having run
++            return self.over
++        return ""
++
++    async def _changed(self, cmd, brain, frame: Frame) -> str:
++        if self.steps >= self.opt.max_steps:
++            return f"at most {self.opt.max_steps} steps per turn"
++        if brain._last_dispatch_t is not None:
++            await brain.ring.wait_change_after(brain._last_dispatch_t, self.opt.settle_ms / 1000)
++        from .brain.loop import same_app
++
++        app, now = brain.frontmost_app(), brain.ring.newest() or frame
++        if app and self._base_app and app != self._base_app and not (self._opened and same_app(self._opened, app)):
++            return "another app came to the front"
++        windows = now.meta.get("windows")
++        if self._base_windows is None or self._just_opened:
++            self._base_windows = windows
++        elif windows is not None and windows != self._base_windows:
++            return "a window opened or closed"
++        found = changed_tiles(self._base_frame, now)
++        if found is None:
++            return "the captured screen changed"
++        if len(found[0]) > WINDOW_CHANGE * found[1] and not self._just_opened:
++            return "a large part of the screen changed"
++        self._base_frame = now
++        spots = [(cmd.args[kx], cmd.args[ky]) for kx, ky in (("x", "y"), ("x1", "y1"), ("x2", "y2"))
++                 if cmd.verb in COORD_VERBS and kx in cmd.args]  # fmt: skip
++        for p in spots:
++            # The pointer rests on a place this batch already clicked, so that place always looks different.
++            if not any(abs(p[0] - q[0]) <= NEAR and abs(p[1] - q[1]) <= NEAR for q in self._clicked):
++                if _spot_changed(frame, now, p):
++                    return "the next target changed"
++        return ""
++
++    def after(self, cmd, timing) -> None:
++        """A line went through _dispatch (it ran, was denied, or failed)."""
++        if cmd.verb == "release":
++            self._holding.clear() if cmd.args.get("key") == "all" else self._holding.discard(cmd.args.get("key"))
++        ran = timing.extra.get("verdict") not in (None, "deny") and not timing.extra.get("error")
++        if cmd.verb not in MUTATING or not ran:
++            return
++        self._acted = True
++        for kx, ky in (("x", "y"), ("x1", "y1"), ("x2", "y2")):
++            if cmd.verb in COORD_VERBS and kx in cmd.args:
++                self._points.append((cmd.args[kx], cmd.args[ky]))
++                self._clicked.append((cmd.args[kx], cmd.args[ky]))
++        if not self._holding:
++            self.steps += 1
++        if cmd.verb == "hold":
++            self._holding.add(cmd.args.get("key"))
++        self._just_opened = cmd.verb == "open"
++        if self._just_opened:
++            self._opened = cmd.args.get("text")
++        if amadeus_hook.carded:  # the user was asked: look again before anything else
++            amadeus_hook.carded = False
++            self.over = "the user was just asked to confirm"
++
++    def report(self) -> dict:
++        v = self.last
++        return dict(view=v.kind if v else FULL, why=v.why if v else "", area=v.area if v else 1.0, steps=self.steps,
++                    stopped=self.over if self.dropped else "")  # fmt: skip
++
++
++def _spot_changed(a: Frame, b: Frame, p) -> bool:
++    box = (max(0, p[0] - NEAR), max(0, p[1] - NEAR), min(a.width, p[0] + NEAR + 1), min(a.height, p[1] + NEAR + 1))
++    if a.jpeg == b.jpeg:
++        return False
++    try:
++        d = ImageChops.difference(_grey(a).crop(box), _grey(b).crop(box))
++        return d.getextrema()[1] > 24
++    except Exception:  # noqa: BLE001
++        return True
++
++
++def ends_turn(p: Rejected) -> bool:
++    """A rejected acting line: the lines after it were planned on it having run."""
++    word = p.raw.split(None, 1)[0].lower() if p.raw.split() else ""
++    return word not in draw.DRAW_VERBS | {"ink", "say", "note", "task", "wait"}
++
++
++def batch_prompt(prompt: str, n: int) -> str:
++    line = (
++        f"- Plan ahead to save turns: when the next steps are predictable from this screenshot, write them together, 2 to {n} "
++        "acting lines in one turn (for example: click a field, type, press return; or click several targets that are "
++        "already visible), then stop. Write one alone only when its result decides the next. A line that sends, deletes, "
++        "buys or submits goes last. You will get a fresh screenshot showing the result."
++    )
++    return prompt.replace(OLD_BATCH_LINE, line) if OLD_BATCH_LINE in prompt else prompt + line + "\n"
++
++
++# ------------------------------------------------------------------------------------------- prompt caching
++_refused: set[str] = set()  # models that refused the marker, for this process
++TASK_ABOVE = "(the one at the end of the system prompt)"
++
++
++def stable_prompt(prompt: str, task: str, delta: bool) -> str:
++    """The system prompt plus what does not change during a task. Only the task itself moves: client state, app notes
++    and memory stay in the user message, because they are data and not instructions."""
++    return f"{prompt.rstrip()}\n{PARTIAL_RULES if delta else ''}\nTask: {task}"
++
++
++def mark_cache(payload: dict) -> bool:
++    """Put cache_control on the static system prompt. False: off, refused before, or nothing to mark."""
++    if not options().caching or payload.get("model") in _refused:
++        return False
++    for m in payload.get("messages", []):
++        if m.get("role") == "system" and isinstance(m.get("content"), str) and m["content"]:
++            m["content"] = [{"type": "text", "text": m["content"], "cache_control": {"type": "ephemeral"}}]
++            return True
++    return False
++
++
++def marker_refused(error: str) -> bool:
++    """An error that may come from the marker: a bad request, never credits, rate limits or a server fault."""
++    return any(f"HTTP {c} " in error for c in (400, 404, 422)) or "cache_control" in error
++
++
++def cache_counts(usage: dict) -> dict:
++    """{cached, cache_write} from a usage block; a count the endpoint did not give is left out."""
++    d = usage.get("prompt_tokens_details")
++    d = d if isinstance(d, dict) else {}
++    out = {}
++    for name, values in (
++        ("cached", (d.get("cached_tokens"), usage.get("cache_read_input_tokens"))),
++        ("cache_write", (d.get("cache_write_tokens"), usage.get("cache_creation_input_tokens"))),
++    ):
++        v = next((v for v in values if isinstance(v, int) and not isinstance(v, bool)), None)
++        if v is not None:
++            out[name] = v
++    return out
++
++
+diff --git a/src/freefall/brain/loop.py b/src/freefall/brain/loop.py
+--- a/src/freefall/brain/loop.py
++++ b/src/freefall/brain/loop.py
+@@ -38,6 +38,7 @@
+ from ..decide import base as dq
+ from ..decide.base import Decider
+ from ..providers.base import Message, Provider
++from .. import amadeus_hook, amadeus_opt
+ from ..safety.gate import AX_FOCUS_FAILED, FOCUS_KEYS, MODIFIER_KEYS, SafetyGate, Verdict, leaves_field_at
+ from ..safety.killswitch import KillSwitch
+ from ..tasks import TaskStore
+@@ -288,6 +289,8 @@
+         self._inspected = False  # guide: this turn asked to inspect, so another turn follows
+         self._showed = False  # guide: this turn had a line that was not refused
+         self._refused_turn = False  # background: a global shortcut was refused, skip the rest of the turn
++        self._amadeus_look = False  # Amadeus patch: the next turn must include the screenshot
++        self._amadeus = amadeus_opt.Optimizer()  # Amadeus patch: changed-region pictures and step batches
+         self._opened: str | None = None  # name of the last `open "..."` that ran
+         self.said: list[str] = []  # say lines, in order (guide answers, follow-up context)
+         # Verbs this turn ran (refused and denied lines included): a turn of
+@@ -741,6 +744,7 @@
+         elif cmd.verb == "say":
+             self.print(f'say: "{cmd.args["text"]}"')
+             self.said.append(cmd.args["text"])
++            amadeus_hook.fire("say", {"text": cmd.args["text"]})  # Amadeus patch: say lines reach the user's voice
+         elif cmd.verb in ("answer", "el_answer"):
+             self.print(f"answer: {len(cmd.args['text'])} chars")
+             self.said.append(cmd.args["text"])
+@@ -1003,6 +1007,26 @@
+         self._client_stale = False
+         self._planned_held = set(self.gate.held)
+         table = self.table
++        # Amadeus patch (AX first): no screenshot when the accessibility table is enough and nothing went wrong
++        # (failures and refusals leave feedback; a blind turn that did nothing asks for a look).
++        blind = (amadeus_hook.ax_first() and table is not None and len(table) >= amadeus_hook.AX_MIN_ELEMENTS
++                 and not self._amadeus_look and not self.feedback and not self.cfg.guide)
++        amadeus_hook.blind = blind
++        # Amadeus patch (delta): the whole screen unless only a region changed and nothing went wrong
++        force = ("guide" if self.cfg.guide else "elements" if table else "zoom" if self.extra_images else
++                 "frames" if len(frames) > 1 else "asked" if self._amadeus_look else "feedback" if self.feedback else "")
++        if not force and self.space == "norm1000":
++            force = "flat image price"  # measured: grid models bill every picture the same, so two cost more than one
++        front = self.frontmost_app() if self._amadeus.active else None
++        view = self._amadeus.view(frame, force="blind" if blind else force, app=front)
++        self._amadeus.start_batch(frame, front)
++        # Amadeus patch (caching): the task goes to the end of the system prompt, so the cached prefix is long enough
++        stable = (self._amadeus.opt.caching and not self.cfg.guide
++                  and getattr(self.provider, "vendor", "") == "openrouter")
++        note = view.short if stable and view.short else view.note
++        self._amadeus_look = False
++        if blind:
++            self.feedback.append(amadeus_hook.BLIND_NOTE)
+         request_t = self.clock.now()
+         obs_t = max(frame.t, frame.meta.get("verified_t", frame.t))
+         # feedback clock: this request includes the frames that showed earlier effects
+@@ -1013,11 +1037,11 @@
+                 and t.extra.get("app_frame_seq", 1 << 30) <= frame.seq
+             ):
+                 t.feedback_t = request_t
+-        cursor_px = self._cursor_px(frame)
++        cursor_px = self._cursor_px(frame) if view.kind == amadeus_opt.FULL else None
+         a = self.tasks.active()
+         parts = dict(
+-            task=self.task,
+-            frame=frame,
++            task=amadeus_opt.TASK_ABOVE if stable else self.task,
++            frame=view.shown,
+             turn=turn,
+             max_turns=self.cfg.max_turns,
+             held=self.executor.held.describe(),
+@@ -1027,7 +1051,7 @@
+             notes=self.tasks.notes(a.id if a else None),
+             transcript=self.transcript,
+             cursor_px=cursor_px,
+-            hints=self.hints,
++            hints=[*self.hints, note] if note else self.hints,
+             dry_run=self.cfg.dry_run,
+             space=self.space,
+             elements=table.lines(self.space) if table else None,
+@@ -1038,10 +1062,11 @@
+         context = build_context(**parts)
+         # Private hints (the user's memory) and per-app notes reach the model but never the run log.
+         logged = build_context(
+-            **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
++            **{**parts, "task": self.task, "hints": [h for h in parts["hints"] if h not in self.private_hints], "app_notes": None}
+         )
+         self.feedback = []
+-        images = list(frames) + self.extra_images
++        seen = list(frames) if view.kind == amadeus_opt.FULL else view.images
++        images = (list(self.extra_images) if blind else seen + self.extra_images)
+         self.extra_images = []
+         prompt = system_prompt(
+             self.space,
+@@ -1054,6 +1079,10 @@
+             draw=self.cfg.draw,
+             draw_visible=self.cfg.draw_visible,
+         )
++        if self._amadeus.opt.batch and not self.cfg.guide:
++            prompt = amadeus_opt.batch_prompt(prompt, self._amadeus.opt.max_steps)
++        if stable:
++            prompt = amadeus_opt.stable_prompt(prompt, self.task, self._amadeus.opt.delta and self.space != "norm1000")
+         messages = [Message("system", prompt), Message("user", context)]
+         self.print(
+             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
+@@ -1069,7 +1098,8 @@
+             elements=len(table) if table else 0,
+         )
+ 
+-        parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
++        shown = view.shown if view.kind == amadeus_opt.CROP else frame
++        parser = LineParser(width=shown.width, height=shown.height, space=self.space, elements=table if table else None)
+         queue: asyncio.Queue = asyncio.Queue()
+         n_cmds = 0
+         watchers: list[asyncio.Task] = []
+@@ -1082,7 +1112,11 @@
+                 cmd, timing, assessment = item
+                 if self._hold is not None:
+                     await self._hold.wait()  # an overlapped step_done may still end the task
++                if why := await self._amadeus.before(cmd, self, frame):  # Amadeus patch: the batch ended early
++                    self._amadeus_drop(cmd, assessment, why)
++                    continue
+                 await self._dispatch(cmd, timing, frame, assessment)
++                self._amadeus.after(cmd, timing)
+                 if self.killswitch.stopped:
+                     continue  # the lines left in the queue are skipped as interrupted
+                 if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
+@@ -1104,9 +1138,10 @@
+         text_parts: list[str] = []
+ 
+         done_queued = False
++        cut = False  # Amadeus patch: a rejected acting line ends the turn's batch
+ 
+         def handle(parsed: list, now: float, ls: float | None) -> None:
+-            nonlocal n_cmds, done_queued
++            nonlocal n_cmds, done_queued, cut
+             pt = getattr(self.provider, "timing", None)
+             headers_t = _mono_to_session(self.clock, getattr(pt, "headers_at", None))
+             for p in parsed:
+@@ -1115,7 +1150,13 @@
+                     self.print(f"ignored after done: {p.raw}")
+                     self._log("after_done", turn=turn, raw=p.raw)
+                     continue
++                if cut:
++                    self.print(f"dropped after a rejected line: {p.raw}")
++                    continue
++                p = view.map(p, self.space)
+                 if isinstance(p, Rejected):
++                    if view.kind != amadeus_opt.FULL or self._amadeus.opt.batch:
++                        cut = amadeus_opt.ends_turn(p)
+                     self.print(f"rejected: {p.raw!r} ({p.reason})")
+                     self.feedback.append(f"rejected {p.raw!r}: {p.reason}")
+                     self._log("rejected", raw=p.raw, reason=p.reason)
+@@ -1195,10 +1236,24 @@
+             self.feedback.append("Your last reply had no valid command lines. Reply with commands only.")
+             if parser.prose:
+                 self.print(f"model prose (ignored): {parser.prose[-1][:160]!r}")
++        if self._amadeus.end_turn(self._done_summary is not None or self._asked()):
++            self._amadeus_look = True  # Amadeus patch: the partial picture was not enough
++        amadeus_hook.fire("turn", self._amadeus.report())
+         # App-response watchers keep running into the next turn: they only
+         # fill in clocks, and the loop waits for the screen to react itself.
+         # The dispatcher may have stopped after the provider's last chunk.
+         return n_cmds, stopped or self.killswitch.stopped
++
++    def _amadeus_drop(self, cmd: Command, assessment: asyncio.Task | None, why: str) -> None:
++        """Amadeus patch: a line of a batch that ended early. Nothing is sent to the client."""
++        first = not any(c.endswith(f"(not run: {why})") for c in self.confirmed[-1:])
++        self._not_run(cmd)
++        if assessment is not None:
++            assessment.cancel()
++        self.confirmed.append(f"{cmd.as_written} (not run: {why})")
++        self.print(f"  NOT RUN {cmd.raw}: {why}")
++        if first:
++            self._log("batch_stopped", reason=why)
+ 
+     def _asked(self) -> bool:
+         """This turn said something and did nothing else: no action, no wait,
+@@ -1452,6 +1507,9 @@
+                 result.status, result.error = "error", f"{type(exc).__name__}: {str(exc)[:300]}"
+                 break
+             result.commands += n
++            if amadeus_hook.blind and not self._turn_mutated:  # Amadeus patch: a blind turn that did nothing
++                self._amadeus_look = True
++            amadeus_hook.blind = False
+             if self.killswitch.stopped:  # also when a line stopped it after the stream ended
+                 result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
+                 break
+diff --git a/src/freefall/live/agent.py b/src/freefall/live/agent.py
+--- a/src/freefall/live/agent.py
++++ b/src/freefall/live/agent.py
+@@ -25,7 +25,7 @@
+ 
+ from PIL import Image, ImageChops
+ 
+-from .. import draw
++from .. import amadeus_hook, draw
+ from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
+ from ..decide.base import Question
+ from ..types import Frame, ToolSpec
+@@ -423,6 +423,7 @@
+             if self.agent_text.strip():
+                 self.trace.append({"t": round(s.clock.now(), 3), "agent": self.agent_text[-200:]})
+                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=True)
++                amadeus_hook.fire("live", {"text": self.agent_text[-2000:]})  # Amadeus patch: its own UI shows it
+             self.agent_text = ""
+         elif ev.kind == "usage" and ev.usage:
+             self.metrics.usage.add(ev.usage)
+@@ -599,6 +600,7 @@
+ 
+     async def tool_say(self, text: str = "") -> dict:
+         await self.s.emit("say", text=text[:300])
++        amadeus_hook.fire("live", {"text": text[:2000]})  # Amadeus patch: its own UI shows it
+         return {"ok": True}
+ 
+     async def tool_task(self, op: str = "status", text: str = "") -> dict:
+diff --git a/src/freefall/mcp/__init__.py b/src/freefall/mcp/__init__.py
+index 991dbac..c8a8229 100644
+--- a/src/freefall/mcp/__init__.py
++++ b/src/freefall/mcp/__init__.py
+@@ -180,6 +180,11 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
+         """Ask predicate, choice (options) or score (levels) questions about the screen without acting."""
+         return await bridge.call("decide", questions=[q.model_dump() for q in questions])
+ 
++    @m.tool()
++    async def freefall_add_utterance(text: str) -> dict:
++        """Amadeus patch: pass the user's new words to the running task (its next planner turn sees them)."""
++        return await bridge.call("add_utterance", text=text)
++
+     @m.tool()
+     async def freefall_stop() -> dict:
+         """Cancel the current task and pending commands. A fresh frame is required to resume."""
+diff --git a/src/freefall/providers/gemini.py b/src/freefall/providers/gemini.py
+index 7fcb8cc..da3ea91 100644
+--- a/src/freefall/providers/gemini.py
++++ b/src/freefall/providers/gemini.py
+@@ -7,6 +7,7 @@ from typing import AsyncIterator, Sequence
+ 
+ from ._http import sse_json
+ from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
++from .. import amadeus_hook
+ 
+ 
+ def default_thinking(model: str) -> dict | None:
+@@ -111,6 +112,9 @@ class GeminiProvider:
+                     continue
+                 raise
+             self.timing.mark_done()
++            if amadeus_hook.enabled():  # Amadeus patch: token usage (daily cap) and which model ran (audit)
++                amadeus_hook.fire("usage", dict(model=self.name, input=self.timing.input_tokens or 0,
++                                                output=self.timing.output_tokens or 0, images=len(images)))
+             return
+ 
+ 
+diff --git a/src/freefall/providers/openai_compatible.py b/src/freefall/providers/openai_compatible.py
+--- a/src/freefall/providers/openai_compatible.py
++++ b/src/freefall/providers/openai_compatible.py
+@@ -11,6 +11,7 @@
+ from ..redact import redact
+ from ._http import sse_json
+ from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
++from .. import amadeus_hook, amadeus_opt
+ 
+ OLLAMA_PORT = 11434
+ # Thinking off on Ollama. /v1/chat/completions reads `reasoning_effort`
+@@ -85,6 +86,7 @@
+         if not self.base_url:
+             raise ProviderError(f"no base URL for {self.vendor}")
+         self.timing = StreamTiming()
++        cache: dict = {}
+         async for ev in sse_json(
+             f"{self.base_url}/chat/completions",
+             headers=self.headers(),
+@@ -105,7 +107,11 @@
+             if usage:
+                 self.timing.input_tokens = usage.get("prompt_tokens")
+                 self.timing.output_tokens = usage.get("completion_tokens")
++                cache = amadeus_opt.cache_counts(usage)
+         self.timing.mark_done()
++        if amadeus_hook.enabled():  # Amadeus patch: token usage for the daily cap
++            amadeus_hook.fire("usage", dict(model=self.model, input=self.timing.input_tokens or 0,
++                                            output=self.timing.output_tokens or 0, images=len(images), **cache))
+ 
+ 
+ def is_ollama(vendor: str, base_url: str) -> bool:
+diff --git a/src/freefall/providers/openrouter.py b/src/freefall/providers/openrouter.py
+--- a/src/freefall/providers/openrouter.py
++++ b/src/freefall/providers/openrouter.py
+@@ -3,9 +3,12 @@
+ 
+ from __future__ import annotations
+ 
+-from typing import Sequence
++import os
++from contextlib import aclosing
++from typing import AsyncIterator, Sequence
+ 
+-from .base import Frame, Message, ProviderError
++from .. import amadeus_opt
++from .base import Frame, Message, ProviderError, ToolSpec
+ from .openai_compatible import OpenAICompatibleProvider
+ 
+ 
+@@ -22,9 +25,43 @@
+     def payload(self, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
+         p = super().payload(messages, images, max_tokens)
+         # Keep latency low: no reasoning tokens unless the model requires them.
+-        p["reasoning"] = {"enabled": False}
++        # amadeus: FREEFALL_OPENROUTER_REASONING=<effort> for models that refuse reasoning off (HTTP 400).
++        effort = os.environ.get("FREEFALL_OPENROUTER_REASONING", "").strip()
++        p["reasoning"] = {"effort": effort} if effort else {"enabled": False}
+         p["usage"] = {"include": True}
++        self._marked = amadeus_opt.mark_cache(p)  # Amadeus patch: cache_control on the static system prompt
+         return p
++
++    async def stream(
++        self,
++        messages: list[Message],
++        *,
++        images: Sequence[Frame] = (),
++        tools: Sequence[ToolSpec] = (),
++        max_tokens: int = 800,
++    ) -> AsyncIterator[str]:
++        """Amadeus patch: a model that refuses the cache marker is asked once more without it, and (when that works)
++        never gets it again in this process."""
++        self._marked = False
++        args = dict(images=images, tools=tools, max_tokens=max_tokens)
++        started = False
++        try:
++            async with aclosing(super().stream(messages, **args)) as chunks:
++                async for text in chunks:
++                    started = True
++                    yield text
++            return
++        except ProviderError as exc:
++            if started or not self._marked or not amadeus_opt.marker_refused(str(exc)):
++                raise
++        amadeus_opt._refused.add(self.model)
++        try:
++            async with aclosing(super().stream(messages, **args)) as chunks:
++                async for text in chunks:
++                    yield text
++        except ProviderError:
++            amadeus_opt._refused.discard(self.model)  # it was not the marker
++            raise
+ 
+ 
+ async def list_models(base_url: str = "https://openrouter.ai/api/v1") -> list[dict]:
+diff --git a/src/freefall/server/dispatch.py b/src/freefall/server/dispatch.py
+--- a/src/freefall/server/dispatch.py
++++ b/src/freefall/server/dispatch.py
+@@ -1,5 +1,6 @@
+ """Per-run bridge from the streaming planner to an acknowledging client."""
+ 
++import asyncio
+ import base64
+ import uuid
+ from io import BytesIO
+@@ -12,7 +13,8 @@
+ from ..clock import ActionTiming
+ from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
+ from ..elements import _clean_text
+-from ..safety.gate import MODIFIER_KEYS, SafetyGate
++from ..safety.gate import MODIFIER_KEYS, SafetyGate, Verdict
++from .. import amadeus_hook
+ 
+ 
+ def target(cmd, frame):
+@@ -128,6 +130,13 @@
+             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
+         )
+         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
++        if amadeus_hook.enabled():  # Amadeus patch: its own confirm card answers, never the client
++            reply = await amadeus_hook.call(
++                "confirm", dict(line=cmd.raw, verb=cmd.verb, summary=what, reason=verdict.reason), 60
++            )
++            amadeus_hook.carded = reply.get("card") is True
++            await s.label("Working")
++            return reply.get("approved") is True
+         approved = await s.request(
+             key,
+             "confirm.request",
+@@ -141,6 +150,16 @@
+         return approved is True
+ 
+     async def finalize(self, cmd, v):
++        if amadeus_hook.blind and cmd.verb in COORD_VERBS:  # Amadeus patch: no pixels without a screenshot
++            v = Verdict("deny", "amadeus: " + amadeus_hook.BLIND_DENY)
++        if amadeus_hook.enabled():  # Amadeus patch: hard code checks (study lock blocklist) before anything runs
++            r = await amadeus_hook.call(
++                "check", dict(line=cmd.raw, verb=cmd.verb, args=cmd.args, mutating=cmd.verb in MUTATING), 10
++            )
++            if r.get("allow") is not True:
++                v = Verdict("deny", "amadeus: " + str(r.get("reason") or r.get("error") or "refused")[:200])
++            elif r.get("confirm") is True and v.action == "allow":
++                v = Verdict("confirm", "amadeus: confirm every step", v.risk, v.decision_ms, v.backend)
+         v = self.ordered_verdict(cmd, v)
+         s = self.s
+         await s.emit(
+@@ -182,6 +201,36 @@
+         self.clipboard_said = False
+ 
+     async def execute(self, cmd, frame):
++        res = await self._execute(cmd, frame)
++        if amadeus_hook.enabled() and cmd.verb in MUTATING:  # Amadeus patch: the step's outcome (tiering, replay)
++            amadeus_hook.fire("result", dict(line=cmd.raw, verb=cmd.verb, ok=res.error is None,
++                                             error=str(res.error)[:200] if res.error else None))
++        return res
++
++    async def _settle_wait(self, cmd):
++        """Amadeus patch (NATIVE-SKYDIVE): `wait MS` as a maximum. It ends once the screen changed after the wait
++        began and then stayed still for WAIT_QUIET_S (the app or the other side has answered), or at MS when
++        nothing changes, or at once on a stop or a takeover. The client's frames feed the ring; nothing is posted."""
++        s = self.s
++        b = s.planning
++        start = s.clock.now()
++        end = start + cmd.args["ms"] / 1000
++        why = "max"
++        while (now := s.clock.now()) < end:
++            if s.stopping or (b is not None and (b.interrupted.is_set() or b.killswitch.stopped)):
++                why = "stopped"
++                break
++            last = s.ring.last_changed_t
++            if last is not None and last > start and now - last >= amadeus_hook.WAIT_QUIET_S:
++                why = "settled"
++                break
++            await asyncio.sleep(0.05)
++        done = s.clock.now()
++        if b is not None and callable(getattr(b, "print", None)):
++            b.print(f"wait: {cmd.args['ms']} ms max, {why} after {round((done - start) * 1000)} ms")
++        return ExecResult(cmd, posted_t=done)
++
++    async def _execute(self, cmd, frame):
+         s = self.s
+         if self.scripted and not s.scripted_ok(s.mode):
+             return ExecResult(cmd, error="dry_run_only")
+@@ -200,6 +249,8 @@
+         s.validate_mode(s.mode)
+         if stale(cmd, frame, s.ring.newest(), s.clock.now()):
+             return ExecResult(cmd, error="stale_target")
++        if cmd.verb == "wait" and amadeus_hook.enabled() and cmd.args["ms"] >= amadeus_hook.WAIT_MIN_MS:
++            return await self._settle_wait(cmd)
+         if cmd.verb == "inspect":
+             await s.emit("ink.draw", shape="rect", params=cmd.args, color="#4285ff", ttl_ms=1200)
+         item = dict(
+@@ -229,6 +280,10 @@
+                 item["ax_only"] = True
+         decided = s.clock.now()
+         await s.label("Working")
++        if amadeus_hook.enabled():  # Amadeus patch: report the step (and its screen point) for the UI
++            pt = amadeus_hook.screen_point(point["x"], point["y"], frame, s.displays) if point else None
++            amadeus_hook.fire("acting", dict(line=cmd.raw, verb=cmd.verb, x=pt[0] if pt else None,
++                                             y=pt[1] if pt else None))
+         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
+         if not reply or reply.get("ok") is not True:
+             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
+@@ -367,7 +422,7 @@
+         if self.refuses_draw(cmd, timing, assessment):
+             return  # over a limit or not drawable on this client: no command id, the run goes on
+         if not s.local:
+-            self.executor.held.keys = list(s.state.get("held", []))
++            self.executor.held.keys = amadeus_hook.held_keys(s.state.get("held", []))  # Amadeus patch: no mouse_*
+         s.serial += 1
+         s.cmd_id = f"c_{s.serial:012d}"
+         await s.emit("computer.safety.started", cmd_id=s.cmd_id)
+@@ -381,6 +436,12 @@
+             # A drawing the client could not show (over a password field, too
+             # many on screen, drawing paused): the model gets the feedback
+             # line, nothing was acted on, the run goes on.
++            return
++        if error == amadeus_hook.TAKEOVER_ERROR and self.interrupted.is_set():
++            # Amadeus patch (CONTINUOUS-TASK): the user took over and the session paused this run; the line was
++            # dropped by the client, nothing failed. The run loop waits for the user to be idle and goes on.
++            self._done_summary = None
++            self._refused_turn = True
+             return
+         if error or timing.extra.get("verdict") == "deny":
+             self._done_summary = None
+diff --git a/src/freefall/server/session.py b/src/freefall/server/session.py
+index e8229c6..9189768 100644
+--- a/src/freefall/server/session.py
++++ b/src/freefall/server/session.py
+@@ -15,7 +15,7 @@ from io import BytesIO
+ 
+ from PIL import Image
+ 
+-from .. import draw, instant
++from .. import amadeus_hook, draw, instant
+ from ..app_notes import AppNotes
+ from ..audio.local_speech import LocalSpeechError
+ from ..audio.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
+@@ -533,6 +533,8 @@ class Session:
+                 if d["confirm_id"] != getattr(self, "cmd_id", None):
+                     self.resolve(d["confirm_id"], d["approved"] is True)
+             case "computer.input.nack":
++                if await self._amadeus_pause(d):
++                    return
+                 await self.stop()
+                 if d.get("scope") == "escape":
+                     await self.live_stop()  # Esc twice ends the live session too
+@@ -643,7 +645,7 @@ class Session:
+             except Exception:
+                 decision = None  # no key yet: the gate's offline checker answers
+         sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider))
+-        sink.held.keys = list(self.state.get("held", []))
++        sink.held.keys = amadeus_hook.held_keys(self.state.get("held", []))  # Amadeus patch: no mouse_*
+         guide = self.mode == "guide"
+         b = SessionBrain(
+             provider=model or get_provider(provider or cfg.provider, cfg),
+@@ -780,6 +782,7 @@ class Session:
+             async with asyncio.timeout(self.cfg.max_seconds):
+                 await self.fresh()
+                 self.planning = b
++                self._amadeus_takeovers = []  # Amadeus patch (CONTINUOUS-TASK): takeovers are counted per task
+                 try:
+                     result = await b.run(t.title)
+                 finally:
+@@ -798,6 +801,11 @@ class Session:
+                         else f"not finished ({result.status})"
+                     )
+                 self.remember(t, outcome)
++                if amadeus_hook.enabled():  # Amadeus patch: the real final status, before the task reads as ended
++                    await amadeus_hook.call("outcome", dict(task_id=t.id, status=result.status,
++                                                            summary=(result.summary or "")[:2000],
++                                                            verified_p=result.verified_p,
++                                                            said=(b.said[-1] if b.said else "")[:300]), 2)
+             # "asked": the model put a question to the user (spoken as a say
+             # line); the user answers with a new request. Not a failure.
+             if result.status in ("done", "asked"):
+@@ -1056,6 +1064,46 @@ class Session:
+         self.job = asyncio.create_task(run())
+         return self.job
+ 
++    async def _amadeus_pause(self, d) -> bool:
++        """Amadeus patch (CONTINUOUS-TASK): a user-input takeover pauses the running task instead of ending it
++        (Freefall's local loop behaviour). The brain skips its queued lines, waits until the user has been quiet
++        for TAKEOVER_IDLE_S, re-checks the screen and goes on. False (stop as upstream): no Amadeus hook, Esc,
++        nothing running, or TAKEOVER_LIMIT takeovers within TAKEOVER_WINDOW_S."""
++        b = self.planning
++        if not amadeus_hook.enabled() or d.get("scope") != "user-input" or b is None:
++            return False
++        if not self.job or self.job.done() or b.cfg.guide:
++            return False
++        now = time.monotonic()
++        recent = [t for t in getattr(self, "_amadeus_takeovers", []) if now - t < amadeus_hook.TAKEOVER_WINDOW_S]
++        # NATIVE-SKYDIVE: debounce: within TAKEOVER_DEBOUNCE_S of the last takeover or resume it is the same movement
++        last = max(getattr(self, "_amadeus_seen", 0.0), getattr(self, "_amadeus_resumed", 0.0))
++        if now - last >= amadeus_hook.TAKEOVER_DEBOUNCE_S:
++            recent.append(now)
++        self._amadeus_takeovers = recent
++        if len(recent) >= amadeus_hook.TAKEOVER_LIMIT:
++            self._amadeus_takeovers = []
++            return False
++        self._amadeus_seen = now
++        b.user_idle = lambda: time.monotonic() - self._amadeus_seen - amadeus_hook.TAKEOVER_IDLE_S + 1.5
++        b.interrupt("user input (paused)")
++        if amadeus_hook.TAKEOVER_NOTE not in b.feedback:
++            b.feedback.append(amadeus_hook.TAKEOVER_NOTE)
++        for cmd_id in d.get("cmd_ids") or []:  # the client dropped these lines: nothing will ack them
++            self.resolve(cmd_id, {"ok": False, "error": amadeus_hook.TAKEOVER_ERROR})
++        await self.label("Paused")  # the client clears its takeover latch and accepts the next lines
++        amadeus_hook.fire("paused", {"reason": "user input"})
++
++        async def resume():
++            while self.job and not self.job.done() and self.planning is b and b.interrupted.is_set():
++                await asyncio.sleep(0.1)
++            if self.job and not self.job.done() and self.planning is b:
++                self._amadeus_resumed = time.monotonic()  # NATIVE-SKYDIVE: the debounce window starts here
++                await self.label("Thinking")  # takeover detection is live again while the task plans
++
++        asyncio.create_task(resume())
++        return True
++
+     async def stop(self, notify=True):
+         self.stopping = True
+         self.audio.clear()
+@@ -1128,6 +1176,12 @@ class Session:
+                 self.validate_mode(args["mode"])
+                 self.mode = args["mode"]
+                 return dict(mode=self.mode)
++            case "add_utterance":  # Amadeus patch: the user's words while a task runs reach its next turn
++                text = str(args.get("text") or "").strip()[:500]
++                if self.planning is None or not text:
++                    return dict(added=False)
++                self.planning.feedback.append(f"The user just said (while you work): {text!r}. Take it into account.")
++                return dict(added=True)
+             case "stop":
+                 await self.stop()
+                 return dict(stopped=True)
+diff --git a/tests/test_act.py b/tests/test_act.py
+index ed8a24f..582142e 100644
+--- a/tests/test_act.py
++++ b/tests/test_act.py
+@@ -201,7 +201,7 @@ def test_type_chunks_and_scroll_direction():
+ def test_drag_has_down_moves_up():
+     kinds = [e.kind for e in plan("drag 0 0 100 100") if e.kind != "sleep"]
+     assert kinds[0] == "mouse_move" and kinds[1] == "mouse_down" and kinds[-1] == "mouse_up"
+-    assert kinds.count("mouse_drag") == 8
++    assert kinds.count("mouse_drag") >= 12  # Amadeus patch: smooth steps for native / 3D views
+ 
+ 
+ def test_parse_combo_aliases():

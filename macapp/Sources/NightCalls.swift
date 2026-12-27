@@ -4,7 +4,7 @@ import CoreGraphics
 /// NIGHT: late-night "go to sleep" calls (closes M3). Every night, with or without the sleep lock:
 ///   night_1 (light) around 00:00, night_2 (firmer) 11-19 min later if before 00:35, nothing after that.
 /// Times come from NightPlan (seeded by the date, logged once per night, the same after a relaunch).
-/// A call rings only when Kimi is really at the computer at its planned time: input within the last 5 min,
+/// A call rings only when the user is really at the computer at its planned time: input within the last 5 min,
 /// screen unlocked and awake, no call ringing or live. Otherwise it is skipped, never delayed.
 /// Rings like the lock calls (CallController.ringNight); events go to the core via /lock/call (audit night_call).
 @MainActor

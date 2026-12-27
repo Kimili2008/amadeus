@@ -20,7 +20,7 @@ class EventKind(StrEnum):
     TIMER = "timer"
     USER_SPEECH = "user_speech"
     SYSTEM = "system"
-    ACTIVITY = "activity"  # what Kimi is doing on the computer (front app, idle)
+    ACTIVITY = "activity"  # what the user is doing on the computer (front app, idle)
 
 
 @dataclass(frozen=True)
@@ -118,7 +118,7 @@ class StubCalendar:
 class FileCalendar:
     """Read-only view of the snapshot Amadeus.app exports from EventKit (AMA-20).
 
-    The app writes only the calendars Kimi ticked, so the core needs no calendar
+    The app writes only the calendars the user ticked, so the core needs no calendar
     permission. Format (see CAL-REPORT.md): {"version": 1, "generated_at": iso,
     "status": "granted"|"denied"|"notDetermined"|..., "calendars": [{id,title,on}],
     "events": [{id,title,start,end,all_day,date?,location?,calendar,calendar_id}]}.

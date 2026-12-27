@@ -1,0 +1,82 @@
+/* Settings window, built-in look (Paper / Ink). Used instead of b.css while no plugin interface is in use.
+   Tokens and the Pressed Card buttons follow ui/app.css. */
+:root {
+  --paper: #F6F4EF; --side: #F1EFE9; --line: #E3DED4; --pill: #EAE5DB; --ink: #2B2925; --gray: #6E6860; --slate: #3F6283;
+  --card: #FBFAF7; --off: #D8D2C7; --edge: #D8D2C7; --lip: #CFC7B9; --card-hover: #EFE9DE; --edge-hover: #A39B8F;
+  --press: #D9D1C2; --on: #E4DDD0; --on-edge: #7A7368; --danger: #B8483A;
+  --face: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --out: cubic-bezier(.2,0,0,1);
+  color-scheme: light;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--paper); }
+body { color: var(--ink); font: 13.5px/20px var(--face); -webkit-font-smoothing: antialiased; overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default; }
+ul { list-style: none; }
+
+/* parts of the other look */
+.topstrip, .lcd-status, .titlebar, .softkeys, .keys { display: none !important; }
+.backdrop, .shell, .bezel { height: 100%; }
+.lcd, .cols { height: 100% !important; }
+
+.cols { display: flex; }
+.menu { width: 184px; flex: none; padding: 14px 10px; background: var(--side); border-right: 1px solid var(--line); }
+.menu li { height: 32px; margin-bottom: 2px; padding: 0 12px; border-radius: 7px; line-height: 32px; color: var(--gray); cursor: pointer; }
+.menu li:hover { color: var(--ink); }
+.menu li.sel { background: var(--pill); color: var(--ink); font-weight: 500; }
+html.kbd .menu:not(.blur) li.sel { box-shadow: inset 2px 0 0 var(--slate); }
+
+.pane { flex: 1; min-width: 0; padding: 22px 32px 32px; overflow-x: hidden; overflow-y: auto; }
+.pane h2 { margin-bottom: 8px; font-size: 17px; line-height: 24px; font-weight: 600; }
+.pane h3 { margin: 28px 0 2px; font-size: 13.5px; line-height: 20px; font-weight: 600; }
+
+/* a row: name on the left, value and controls on the right */
+.r { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.r > .lbl { flex: none; }
+.r > .lbl small { display: block; font-size: 12px; line-height: 16px; color: var(--gray); }
+.r > .v { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; color: var(--gray); text-align: right; font-variant-numeric: tabular-nums; }
+.r .cutoff { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel-ok { -webkit-user-select: text; user-select: text; cursor: text; }
+html.kbd .row.cur { box-shadow: -10px 0 0 var(--pill), 10px 0 0 var(--pill); background: var(--pill); }
+.msg { padding: 10px 0; color: var(--gray); }
+.msg.err { margin: 10px 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--danger); color: var(--ink); white-space: pre-line; }
+
+/* Pressed Card */
+.btn { -webkit-appearance: none; appearance: none; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 13px; border: 1px solid var(--edge); border-radius: 7px; background: var(--card); box-shadow: 0 1px 0 var(--lip); color: var(--ink); font: 500 13px/18px var(--face); white-space: nowrap; cursor: pointer;
+  transition: background-color .09s linear, border-color .09s linear, transform .12s var(--out), box-shadow .12s var(--out); }
+.btn:hover { background: var(--card-hover); border-color: var(--edge-hover); }
+.btn[aria-pressed="true"], .btn.rec { background: var(--on); border-color: var(--on-edge); transform: translateY(1px); box-shadow: none; }
+.btn:active { background: var(--press); border-color: var(--press); transform: translateY(1px); box-shadow: none; transition-duration: 0s; }
+.btn.util { border-color: transparent; background: none; box-shadow: none; color: var(--gray); font-weight: 400; padding: 0 9px; }
+.btn.util:hover { background: var(--pill); color: var(--ink); }
+.btn.util:active { background: var(--press); }
+.btn.sq { width: 30px; padding: 0; }
+.btn.keys2 { min-width: 76px; letter-spacing: .06em; }
+.opts { display: flex; gap: 6px; }
+.opts .btn.part { outline: 2px solid var(--slate); outline-offset: 1px; }
+
+.tg { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 38px; height: 22px; border: 0; border-radius: 11px; background: var(--off); cursor: pointer; }
+.tg i { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 9px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.tg[aria-checked="true"] { background: var(--slate); }
+.tg[aria-checked="true"] i { left: 18px; }
+.tg:disabled { opacity: .5; cursor: default; }
+:is(.btn, .tg):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.num { min-width: 64px; text-align: center; color: var(--ink); }
+input[type=range] { width: 150px; accent-color: var(--slate); }
+
+.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--slate); }
+.dot.stop { background: var(--off); }
+.dot.wait { background: none; border: 1.5px solid var(--slate); }
+.dot.err { background: var(--danger); }
+
+/* calendars and ringtones to pick from */
+.cals .r { min-height: 38px; gap: 10px; cursor: pointer; }
+.cals .r > .cutoff { flex: 0 1 auto; }
+.chk, .rad { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border: 1px solid var(--edge-hover); background: var(--card); }
+.chk { border-radius: 4px; }
+.rad { border-radius: 50%; }
+.chk.on { border-color: var(--slate); background: var(--slate); }
+.chk.on::after { content: ""; width: 4px; height: 8px; margin-top: -2px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.rad.on { border: 4.5px solid var(--slate); background: #fff; }
+.swatch { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.tm { flex: none; width: 104px; color: var(--gray); font-variant-numeric: tabular-nums; }

@@ -80,11 +80,11 @@ enum Selftest {
 
         // MARK: allow-list
         let r = validateStart(req("test", now + 60,
-                                  sites: ["canvas.ox.ac.uk", "mail.icloud.com", "bilibili.com"],
+                                  sites: ["canvas.university", "mail.icloud.com", "bilibili.com"],
                                   apps: ["com.apple.finder", "com.apple.Chess", "com.kimi.amadeus"]),
                               now: now, timeZone: tz)
         if case .success(let plan) = r {
-            check("allow-list: canvas.ox.ac.uk dropped", plan.droppedSites.contains("canvas.ox.ac.uk") && !plan.sites.contains("canvas.ox.ac.uk"))
+            check("allow-list: canvas.university dropped", plan.droppedSites.contains("canvas.university") && !plan.sites.contains("canvas.university"))
             check("allow-list: mail.icloud.com dropped", plan.droppedSites.contains("mail.icloud.com") && !plan.sites.contains("mail.icloud.com"))
             check("allow-list: bilibili.com kept", plan.sites == ["bilibili.com"], "\(plan.sites)")
             check("allow-list: com.apple.finder and com.kimi.amadeus dropped",
@@ -310,14 +310,14 @@ enum Selftest {
         let day = local("2026-12-05 14:00:00", tz)
         let ap = { (r: SleepRuleRequest, cur: SleepRule?, locked: Bool, now: Date) in
             applySleepRule(r, current: cur, lockRunning: locked, now: now, timeZone: tz) }
-        if case .success(let r) = ap(ruleReq(true, sites: ["bilibili.com", "canvas.ox.ac.uk", "bilibili.com"],
+        if case .success(let r) = ap(ruleReq(true, sites: ["bilibili.com", "canvas.university", "bilibili.com"],
                                              apps: ["com.apple.finder", "com.apple.Chess"]), nil, false, day) {
             check("rule: allow-list and duplicates filtered as in start", r.sites == ["bilibili.com"] && r.apps == ["com.apple.Chess"])
             check("rule: on by day does not skip tonight", r.enabled && r.lastRunStart == nil && r.window == .nightly)
         } else { check("rule: valid rule accepted", false) }
         check("rule: invalid site rejected", code(ap(ruleReq(true, sites: ["bbc.co.uk/news"]), nil, false, day)) == "invalid_site")
         check("rule: nothing left after allow-list rejected",
-              code(ap(ruleReq(true, sites: ["ox.ac.uk"], apps: []), nil, false, day)) == "nothing_to_block")
+              code(ap(ruleReq(true, sites: ["canvas.university"], apps: []), nil, false, day)) == "nothing_to_block")
         check("rule: 501 sites rejected",
               code(ap(ruleReq(true, sites: (0..<501).map { "s\($0).com" }), nil, false, day)) == "too_many_sites")
 

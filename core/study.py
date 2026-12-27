@@ -10,7 +10,7 @@ Each POST answers at once ({"ok": true, "started": true}); the shortcut runs in 
 thread (one at a time, in request order) with the runner's timeout. The core's own part
 (Focus flag, window) is applied immediately because it cannot fail. The conversation only
 says "starting"; if the shortcut fails or times out, the core SAYS so through the speech
-sink (OLV /amadeus/speak). That line is the answer to Kimi's own request, so it does not go
+voice sink. That line is the answer to the user's own request, so it does not go
 through the Gatekeeper (Focus mode must not silence it). Success is never claimed: exit
 code 0 does not prove that Focus changed, so nothing is said then.
 
@@ -27,6 +27,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from core import lines
 from core.actions import ActionAudit
 from core.clock import Clock
 from core.config import StudyConfig
@@ -38,28 +39,14 @@ OPS = {"enter": "study", "exit": "off", "sleep": "sleep"}
 # Payload written to --input-path for the bundled "Amadeus Focus" shortcut.
 BUNDLED_INPUT = {"enter": "study", "exit": "off", "sleep": "sleep"}
 
-# Spoken failure lines (Japanese, as Kurisu speaks; escaped: the repository is ASCII only).
-# "The shortcut <name> failed. Please check it in the Shortcuts app."
-FAILED_LINE = (
-    "[sad] \u3054\u3081\u3093\u3001\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8\u300c{name}\u300d\u306f"
-    "\u5931\u6557\u3057\u305f\u308f\u3002\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8\u306e\u30a2\u30d7\u30ea"
-    "\u3067\u78ba\u8a8d\u3057\u3066\u3002"
-)
-# "The shortcut <name> did not finish in <n> seconds, so I stopped it. It failed."
-TIMEOUT_LINE = (
-    "[fear] \u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8\u300c{name}\u300d\u304c{seconds}\u79d2\u3067"
-    "\u7d42\u308f\u3089\u306a\u304b\u3063\u305f\u304b\u3089\u3001\u6b62\u3081\u305f\u308f\u3002"
-    "\u5931\u6557\u3088\u3002"
-)
-
 
 def failure_line(result: ShortcutResult, timeout_s: float) -> str | None:
     """The line to say for a failed run; None after a normal finish (no success claim)."""
     if result.ok:
         return None
     if result.timed_out:
-        return TIMEOUT_LINE.format(name=result.name, seconds=int(round(timeout_s)))
-    return FAILED_LINE.format(name=result.name)
+        return lines.get("study_timeout", name=result.name, seconds=int(round(timeout_s)))
+    return lines.get("study_failed", name=result.name)
 
 
 def shortcut_missing(result: ShortcutResult) -> bool:
@@ -102,6 +89,7 @@ class StudyMode:
         # LOCK1: optional gate for POST /study/enter (core/lock.py). Returns a reply to answer instead of
         # entering study mode (the study lock card was opened), or None to enter study mode as before.
         self.enter_gate: Callable[[dict[str, Any], str], tuple[int, dict[str, Any]] | None] | None = None
+        self.room: Any = None  # STUDY-ROOM: core/study_room.py puts itself here
         if self._state["mode"] != "off":  # restart keeps Focus
             self.gatekeeper.state.focus_mode = True
 
@@ -145,12 +133,51 @@ class StudyMode:
         if not self.cfg.enabled:
             return 409, {"error": "study mode disabled in config"}
         mode = OPS[op]
+        if op != "enter":
+            refused = self.strict_refusal(op, source)  # STUDY-ROOM: the one gate every path goes through
+            if refused is not None:
+                return refused
         window_op = self._apply(mode, allow_window=window)
         name, payload = self._target(op)
         self._notify(op, mode, name)
         self._audit("study", {"op": op, "mode": mode, "window": window_op, "shortcut": name}, "accepted", source=source)
         self._spawn(lambda n=name, p=payload: self._run_shortcut(n, op, p))
+        if op != "enter" and self.room is not None:
+            self.room.on_study_left()
         return 200, {"ok": True, "started": True, "mode": mode, "shortcut": name, "input": payload}
+
+    def strict_refusal(self, op: str, source: str) -> tuple[int, dict[str, Any]] | None:
+        """STUDY-ROOM: while a study lock runs, nothing ends study mode before its time: not voice, text, the
+        page, the CLI nor a report from the app. None when no study lock runs."""
+        flow = getattr(self, "lock_flow", None)
+        until = flow.strict_until() if flow is not None else None
+        if until is None:
+            return None
+        hhmm = until.astimezone(flow.tz).strftime("%H:%M")
+        self._audit("study", {"op": op, "mode": self.mode, "locked_until": until.isoformat()}, "refused", source=source,
+                    note="strict lock")  # fmt: skip
+        return 409, {"ok": False, "refused": True, "mode": self.mode, "locked": True, "until": hhmm,
+                     "error": f"Locked until {hhmm}. It can't be ended early."}  # fmt: skip
+
+    def voice_exit_refusal(self) -> tuple[int, dict[str, Any]] | None:
+        """LANG2: a spoken request (keyword fallback, LLM tool call) never ends study mode or an
+        active lock. The user rejected any voice exit from study mode; only the lock end (LockFlow.ended), the
+        CLI and debug calls can. Sleep mode without a lock can still be ended by voice."""
+        if self.room is not None and self.room.open_session():
+            return None  # STUDY-ROOM: a session without a strict lock may be ended by voice (request() still checks)
+        flow = getattr(self, "lock_flow", None)
+        try:
+            locked = flow is not None and flow.phase() == "locked"
+        except Exception:  # noqa: BLE001 - no lock info: fall back to the study mode alone
+            locked = False
+        mode = self.mode
+        if mode != "study" and not locked:
+            return None
+        reason = "lock active" if locked else "study mode"
+        self._audit("study", {"op": "exit", "mode": mode, "locked": locked}, "refused", source="speech",
+                    note=f"voice cannot end study ({reason})")
+        return 409, {"ok": False, "refused": True, "mode": mode, "locked": locked,
+                     "error": "study mode cannot be ended by voice; it ends when the lock ends"}
 
     # --- internals ------------------------------------------------------------------------
 
@@ -234,7 +261,7 @@ class StudyMode:
                 try:
                     self._speak(line)
                     self._audit("shortcut_feedback", {"name": name, "op": op}, "spoken")
-                except Exception as exc:  # noqa: BLE001 - OLV down / busy: at least it is audited
+                except Exception as exc:  # noqa: BLE001 - voice unavailable: at least it is audited
                     self._audit("shortcut_feedback", {"name": name, "op": op}, f"failed: {type(exc).__name__}")
             return result
 
@@ -249,6 +276,10 @@ class StudyMode:
         def route(op: str) -> Callable[[dict[str, Any]], tuple[int, dict[str, Any]]]:
             def handle(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                 source = body.get("source") if body.get("source") in ("speech", "cli", "debug") else "speech"
+                if op == "exit" and source == "speech":
+                    refused = self.voice_exit_refusal()  # LANG2: hard rule, outside the LLM
+                    if refused is not None:
+                        return refused
                 if op == "enter" and self.enter_gate is not None and self.cfg.enabled:
                     gated = self.enter_gate(body, str(source))  # LOCK1: study lock card instead
                     if gated is not None:

@@ -1,0 +1,374 @@
+/* Curriculum (curriculum.js, curriculum_map.js): loaded with them when the tab is first opened. Colours are the window's own. */
+#curriculum{display:flex;flex-direction:column;overflow:hidden}
+#curriculum :is(a,.cu-a,.cu-g,.cu-i):focus-visible{outline:2px solid var(--ink);outline-offset:1px;border-radius:6px}
+#curriculum .katex{font-size:1.04em}
+
+/* ---- the sentence on top ---- */
+.cu-h{cursor:default;user-select:none;-webkit-user-select:none;flex:none;display:flex;align-items:center;gap:20px;height:52px;padding:0 28px 8px 40px}
+.cu-s{position:relative;display:flex;align-items:baseline;gap:8px;min-width:0;font-size:18px;line-height:26px;color:var(--gray)}
+.cu-s>span{white-space:nowrap}
+.cu-s{align-items:center}
+.cu-p{margin-left:-4px;font-size:inherit}.cu-p.util{font-weight:500}.cu-p.util>.f{position:relative;padding-right:24px;color:var(--ink)}
+.cu-p>.f::after{content:"";position:absolute;right:9px;top:11px;width:6px;height:6px;border:solid var(--gray);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.cu-c{font-size:13.5px;color:var(--gray);white-space:nowrap;font-variant-numeric:tabular-nums}
+/* 20px is the gap of the header: these two touch */
+.cu-so{margin:0 -10px}
+.cu-c{margin-right:auto}
+.cu-bk{margin:0 auto 0 -14px}
+.cu-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:5;min-width:230px;max-width:min(360px,80vw);max-height:60vh;overflow-y:auto;padding:5px 0;font-size:13.5px;line-height:20px}
+.cu-menu hr{border:0;border-top:1px solid var(--line);margin:5px 0}
+
+/* ---- list: the directory, a topic or its problem set, each in the whole width with one centred column; map: the topic beside it ---- */
+.cu-b{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr)}
+.cu-b.map{grid-template-columns:minmax(0,1fr) 340px;border-top:1px solid var(--line)}
+:is(.cu-t,.cu-d){min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}
+.cu-t{padding:28px max(30px,(100% - 700px)/2) 72px}
+.cu-g{all:unset;box-sizing:border-box;display:flex;gap:11px;width:calc(100% - 20px);margin:0 10px 12px;padding:6px 0 9px;border-bottom:1px solid var(--line);font-size:15px;line-height:20px;font-weight:500;cursor:pointer}
+.cu-g>svg{flex:none;margin-top:5px;color:var(--gray);transition:transform .18s ease-out}
+.cu-g[aria-expanded="false"]>svg{transform:rotate(-90deg)}
+.cu-g .n{margin-left:auto;font-weight:400;color:var(--gray);font-variant-numeric:tabular-nums}
+.cu-l{display:grid;grid-template-rows:1fr;margin:-4px 0 24px;transition:grid-template-rows .18s ease-out,margin .18s ease-out,visibility .18s}   /* html.calm (app.css) turns the movement off */
+.cu-l.shut{grid-template-rows:0fr;margin:0;visibility:hidden}
+.cu-l>div{min-width:0;min-height:0;overflow:hidden}
+#curriculum .cu-i:focus-visible{outline-offset:-2px}   /* the group cuts off what is outside it */
+.cu-i{all:unset;box-sizing:border-box;display:flex;gap:11px;width:100%;padding:7px 10px;border-radius:7px;font-size:15px;line-height:20px;cursor:pointer}
+.cu-i:hover{background:color-mix(in srgb,var(--pill) 50%,transparent)}
+.cu-i>i{flex:none;box-sizing:border-box;width:10px;height:10px;margin-top:5px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--line) 55%,var(--ph))}
+.cu-i.learning>i{border:2px solid var(--live)}
+.cu-i.done>i{border:0;background:var(--ink)}
+.cu-i>svg{flex:none;margin:2px 0 0 -3px}
+.cu-t>.cu-e{margin:0 10px 16px;font-size:14.5px}
+
+.cu-d{padding:28px max(40px,(100% - 820px)/2) 80px;font-size:14.5px;line-height:1.5;outline:0}
+.cu-d>*{max-width:820px}
+.cu-d h2{margin:0;font-size:27px;line-height:34px;font-weight:500;letter-spacing:-.005em;text-wrap:balance}
+.cu-d p{margin:0}
+.cu-hd{display:flex;gap:6px}
+.cu-hd>.cu-sb{margin-top:-2px}
+.cu-sb>svg{width:17px;height:17px}
+.cu-sb[aria-pressed="false"] svg{fill:none;stroke:var(--ph);stroke-width:1}
+.cu-sb[aria-pressed="false"]:hover svg{stroke:var(--ink)}
+.cu-why{padding-top:2px;font-size:13.5px;color:var(--gray)}
+.cu-x{padding-top:6px;font-size:15.5px}
+.cu-n{padding-top:8px;color:var(--gray)}
+/* words that lead somewhere, in a sentence. Its padding makes the target 32 high; as an inline box that moves nothing */
+.cu-a{all:unset;padding:6px 5px;margin:0 -5px;color:var(--ink);cursor:pointer;text-decoration:underline;text-decoration-color:var(--off);text-underline-offset:3px;transition:text-decoration-color .09s linear}
+.cu-a:hover{text-decoration-color:var(--ink)}
+.cu-go{display:flex;flex-wrap:wrap;align-items:center;margin-left:-4px;padding:16px 0 0}
+.cu-go>.seg{margin:0 20px 0 4px}.cu-go>.seg+.util{margin-left:-10px}.cu-go>.cu-hint{margin:0 10px}
+.cu-k{padding-top:30px}
+.cu-k h3{margin:0;font-size:inherit;font-weight:500}
+.cu-hint{font-size:13.5px;color:var(--gray)}
+
+/* resources: one table; in the map each row is a title line over a small source line */
+.cu-w{width:100%;margin-top:6px;border-collapse:collapse;table-layout:fixed;color:var(--gray);line-height:21px}
+.cu-w th{padding:0;font-size:0;line-height:0;width:20%}   /* for screen readers; it also sets the columns */
+.cu-w th:first-child{width:50%}
+.cu-w th:last-child{width:30%}
+.cu-w td{padding:10px 0;vertical-align:baseline;overflow-wrap:break-word}
+.cu-w tr+tr td{border-top:1px solid var(--line)}
+.cu-w .cu-w1{position:relative;padding-left:24px}
+.cu-w :is(.cu-w2,.cu-w3){padding-left:24px;font-size:13.5px}
+.cu-no{position:absolute;left:0;font-variant-numeric:tabular-nums}
+.cu-w a{color:var(--ink);font-weight:500;text-decoration:none}
+.cu-w a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+.cu-ic{white-space:nowrap}
+.cu-ic svg{margin-left:7px;vertical-align:-2px}
+.cu-kind{color:var(--gray)}
+.cu-star{fill:var(--ink);stroke:none}
+.cu-ic .cu-star{margin-left:5px}
+.cu-lock{display:block;font-size:13px;color:var(--ph)}
+.cu-more{margin:0 0 0 10px}
+.cu-add{margin:0 0 0 -14px}
+.cu-af{margin-top:10px;max-width:520px}
+
+/* what the user added: its star is a switch, and it can go */
+.cu-w .own .cu-w3{position:relative;padding-right:66px}
+.cu-ra{position:absolute;right:0;top:4px;display:flex}
+.cu-ra .cu-sb,.cu-sb.cu-rm{width:32px;height:32px;margin:0}
+.cu-ra .cu-sb svg{width:14px;height:14px}
+.cu-rm>svg{width:12px;height:12px}
+
+/* files, a link, a note */
+.cu-ma{flex:1;min-width:0;display:grid;gap:10px;font-size:14px;line-height:20px;color:var(--gray)}
+.cu-dz{position:relative;display:block;padding:11px 14px;border:1px dashed color-mix(in srgb,var(--line) 45%,var(--ph));border-radius:8px;font-size:13.5px;cursor:pointer}
+.cu-dz:is(.over,:focus-within){border-color:var(--ink)}
+.cu-ma :is([type="text"],textarea){all:unset;box-sizing:border-box;width:100%;padding:5px 0;border-bottom:1px solid var(--line);color:var(--ink);caret-color:var(--ink);overflow-wrap:break-word}
+.cu-ma :is(input[type="text"],textarea):focus{border-color:var(--ink)}
+.cu-ma :is(input[type="text"],textarea)::placeholder{color:var(--ph)}
+.cu-ma textarea:not([hidden]){white-space:pre-wrap;field-sizing:content;max-height:120px;overflow-y:auto}
+.cu-ma .cu-dz input{position:absolute;width:1px;height:1px;padding:0;border:0;opacity:0;overflow:hidden}
+.cu-ma [hidden]{display:none!important}
+.cu-ma .cu-go{padding-top:2px}
+:is(.cu-ma ul,.cu-src){list-style:none;margin:0;padding:0}
+.cu-ma ul:empty{display:none}
+:is(.cu-ma,.cu-src) li{display:flex;align-items:center;gap:10px;min-width:0;padding:3px 0}
+:is(.cu-ma,.cu-src) .cu-tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+:is(.cu-ma,.cu-src) li>:is(.n,.cu-e){font-size:13px;line-height:18px;font-variant-numeric:tabular-nums}
+.cu-ma li>.cu-e{flex:1.6}
+.cu-src li{flex-wrap:wrap;gap:2px 10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px;line-height:20px;color:var(--gray)}
+.cu-src a{font-weight:500;text-decoration:none}
+.cu-src a:hover{text-decoration:underline;text-underline-offset:3px}
+.cu-src li>.cu-e{flex-basis:100%}
+.cu-src :is(.cu-sb.cu-rm,.b:not(.cu-mask)){margin:-6px 0}.cu-src .cu-go>.b{margin:0}
+
+/* tasks: the same table; beside the map with the exercises under its last row, on a page with the way to them in it */
+.cu-vr{cursor:pointer}
+/* as high as the row: the targets of two rows touch */
+.cu-v .b{margin:-10px 0 -10px -14px}
+.cu-vo.util>.f{color:var(--ink);font-size:14.5px;font-weight:500}.cu-vr:hover .cu-vo:not(:active)>.f{background:var(--pill)}
+.cu-vn{margin-left:-2px;font-size:13.5px}
+.cu-v .cu-tt{color:var(--ink);font-weight:500}
+.cu-v .cu-v2{width:72px;font-size:13.5px;font-variant-numeric:tabular-nums}
+.cu-v .cu-v3{width:116px;font-size:13.5px}
+.cu-v3>i{display:inline-block;box-sizing:border-box;width:8px;height:8px;margin-right:7px;border-radius:50%}
+.cu-v3>i+.b{margin-left:-7px;padding-left:0}.cu-v3>i+.b>.f{padding-left:6px}
+.cu-v3.in_progress>i{border:2px solid var(--live)}
+.cu-v3.passed>i{background:var(--ink)}
+.cu-k ol{margin:0;padding:4px 0 0 46px;display:grid;gap:12px;max-width:68ch}
+.cu-k li{padding-left:4px;overflow-wrap:break-word}
+.cu-k li::marker{color:var(--gray);font-variant-numeric:tabular-nums}
+/* real problems, each with its place in the source; the exercises an AI wrote come after them */
+#curriculum .cu-pl{gap:20px;max-width:none;padding-top:8px}
+.cu-pt{display:flex;align-items:center;gap:6px}
+.cu-pt>.cu-a{font-weight:500;text-decoration-color:transparent}
+.cu-ps{font-size:13.5px;color:var(--gray)}
+.cu-ps a{color:inherit;text-underline-offset:3px;text-decoration-color:var(--off)}
+.cu-px{max-width:68ch;margin-top:4px;white-space:pre-line;overflow-wrap:break-word}
+.cu-px:not(.all){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.cu-pb>.b{margin-left:-14px}.cu-pb>.b+.cu-rv{margin-left:0}.cu-pb>.cu-pm{margin-right:10px}
+.cu-pc{position:relative;width:fit-content;max-width:100%;margin-top:8px}
+/* a crop of a printed page lies on this paper: its white becomes the paper, its ink stays */
+.cu-pc img,.cu-av img{display:block;max-width:100%;max-height:300px}
+html:not(.companion) :is(.cu-pc,.cu-av)>img{mix-blend-mode:multiply}
+.cu-pc .cu-sb.cu-rm{position:absolute;right:4px;top:4px}
+.cu-av{padding-top:8px}
+.cu-av p{white-space:pre-wrap;overflow-wrap:break-word}
+.cu-av img+p{padding-top:8px}
+/* the sheet: every problem in full, one below the other */
+.cu-d :is(.cu-xl,.cu-xp){margin:0;padding:0 0 0 34px;font-size:16px;line-height:1.7}
+.cu-xl{display:grid;gap:52px;padding-top:32px!important}
+.cu-xp{display:grid;gap:32px;padding-top:12px!important}
+.cu-ex{min-width:0}
+:is(.cu-xl,.cu-xp)>li::marker{color:var(--gray);font-variant-numeric:tabular-nums}
+.cu-ex h3{margin:0;font-size:17px;line-height:27px;font-weight:500}
+.cu-ex .cu-ps{line-height:21px}
+.cu-d .cu-xs{max-width:76ch;margin-top:14px;white-space:pre-line;overflow-wrap:break-word}
+.cu-ex :is(.cu-pc,.cu-av) img{max-height:560px}
+.cu-ex .cu-pc{margin-top:16px}
+/* a piece of a printed page: its white becomes the paper of this one. Without a sure place, the page itself, with an edge */
+.cu-pg{margin-top:14px}
+html:not(.companion) .cu-pg{mix-blend-mode:multiply}
+html:not(.companion) .cu-pg:not(.whole){margin-left:-14px}
+@media (max-width:760px){html:not(.companion) .cu-pg:not(.whole){margin-left:-8px}}
+#curriculum .cu-pg img{display:block;max-width:100%;max-height:none;height:auto;border:0;border-radius:0}
+#curriculum .cu-pg.whole img{box-sizing:border-box;border:1px solid var(--line)}
+.cu-av .cu-pg{margin-top:6px}
+.cu-xt{max-width:76ch;margin-top:14px;overflow-wrap:break-word}
+.cu-xt .tex.disp{overflow:auto hidden;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}
+/* the targets of the row touch: no gap in which the cursor would change. The words begin where the text above does */
+.cu-xa{display:flex;flex-wrap:wrap;align-items:center;margin:8px 0 0 -14px}
+.cu-xa>.util+:is(.card,.pri){margin-left:16px}.cu-xa>:is(.card,.pri):first-child{margin-left:10px}
+.cu-xa>.cu-ps{padding:0 14px}
+.cu-wr>.b{margin:-10px 0}
+.cu-un{margin-top:2px}
+.cu-ex .cu-wr{padding-top:8px;font-size:13.5px}
+/* an answer the AI wrote is Markdown */
+.cu-av .md p{white-space:normal}
+.cu-av .md .tex.disp{overflow:auto hidden;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}
+:is(.cu-av .md,.cu-xt)>p:not(:last-child){margin-bottom:13px}
+.cu-d .cu-av .md :is(h2,h3,h4){margin:16px 0 6px;font-size:16px;line-height:24px}
+.cu-x0{padding-top:28px;color:var(--gray)}
+.cu-d>.cu-pa{padding:40px 0 0 24px}
+#curriculum .cu-d>.cu-pr{padding-left:0}
+.cu-d>.cu-x0~.cu-pa{margin-left:-14px;padding:8px 0 0}
+.cu-d>.cu-af{margin-top:32px}
+.cu-pa{padding:8px 0 0 14px}
+.cu-pa .cu-add{margin:0}
+#curriculum .cu-pr{padding:20px 0 0 24px}
+.cu-pw{display:flex;align-items:baseline;gap:14px}
+.cu-pw select{max-width:210px;font-size:13.5px;text-overflow:ellipsis}
+.cu-pn{display:grid;grid-template-columns:96px 56px 1fr;gap:14px}
+
+/* the preview of a PDF, and the box that is dragged on it */
+.cu-pv[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:min(1080px,calc(100vw - 48px));height:calc(100vh - 48px);max-height:none;padding:0;overflow:hidden}
+.cu-vb,.cu-vf{display:flex;align-items:center;gap:8px;min-height:32px;padding:10px 20px;color:var(--gray);font-size:13.5px}
+.cu-vb h2{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;color:var(--ink)}
+.cu-vb input{all:unset;width:34px;padding:3px 0;border-bottom:1px solid var(--line);text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+.cu-vb input:focus{border-color:var(--ink)}
+.cu-vb .n{white-space:nowrap;font-variant-numeric:tabular-nums}
+.cu-vb .n+.cu-vz+.cu-vz{margin-left:10px}
+.cu-vz>.f{width:34px;padding:0}.cu-vb>.cu-vz{margin:0 -4px}
+.cu-vb .cu-a{margin:0 1px 0 9px;white-space:nowrap}
+.cu-vs{overflow:auto;padding:20px 24px;border:solid var(--line);border-width:1px 0;outline:0}
+.cu-vp{position:relative;margin:0 auto;overflow:hidden;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 0 0 1px var(--line)}
+.cu-vp canvas{display:block;width:100%;height:auto}
+.cs-box{position:absolute;box-sizing:border-box;border:2px solid var(--ink);box-shadow:0 0 0 9999px rgba(43,41,37,.18);pointer-events:none}
+.cu-vt{max-width:260px;max-height:72px;margin-right:auto;border:1px solid var(--line)}
+
+/* the Answer library: what is saved is not there to be seen before it is asked for */
+.cu-mask{flex:1 0 100%}.cu-mask>.f{width:100%}
+.cu-lib .cu-av{flex-basis:100%;color:var(--ink)}
+.cu-lib .cu-go{padding:0}
+.cu-lib li>.n{max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cu-find{display:flex;align-items:center;gap:12px;margin-left:-4px;padding-top:24px}.cu-find>.cu-e{margin-left:4px}
+.cu-wait{padding-top:28px;color:var(--gray)}
+.cu-e{color:var(--live)}
+.cu-e.wait{color:var(--gray)}
+.cu-d>.cu-e{padding-top:12px}
+
+.map .cu-d{border-left:1px solid var(--line);padding:22px 24px 48px}
+.map .cu-d h2{font-size:21px;line-height:27px}
+/* the title flows round its two buttons, which stand in the corner */
+.map .cu-hd{display:block}
+.cu-hr{float:right;display:flex;align-items:center;margin:-7px -4px 0 8px}
+.cu-uf>.f{padding:0 11px}.cu-uf>.f>svg{width:11px;height:11px}
+.map .cu-hd h2{text-wrap:wrap}
+.map .cu-sb{margin-top:0}
+.map .cu-x{font-size:14.5px}
+.map .cu-r{display:block}
+.map .cu-r+.cu-r{padding-top:4px}
+.map .cu-k{padding-top:24px}
+.map :is(.cu-w,.cu-w tbody,.cu-w tr,.cu-w1){display:block;width:auto}
+.map .cu-w thead{display:none}
+.map .cu-w tr{padding:8px 0 9px 24px}
+.map .cu-w tr+tr{border-top:1px solid var(--line)}
+.map .cu-w tr td{padding:0;border:0}
+.map .cu-w1 .cu-no{left:-24px}
+.map .cu-w a{display:flex;align-items:center}
+.map .cu-tt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map .cu-ic{flex:none;display:flex}
+.map :is(.cu-w2,.cu-w3){display:inline;font-size:13px;line-height:19px}
+.map .cu-w2:not(:empty)+.cu-w3:not(:empty,.cu-nt)::before{content:" \00b7  "}
+.map .cu-lock{display:inline}
+.map .cu-w tr.own{position:relative;padding-right:66px}
+.map .own .cu-w3{position:static;padding-right:0}
+.map .cu-ra{top:7px}
+.map .cu-v tr{display:flex;align-items:baseline;gap:12px;position:relative}
+.map .cu-v .cu-w1{flex:1;position:static}
+.map .cu-v .cu-tt{white-space:normal}
+.map .cu-v .cu-ic{display:inline}
+.map .cu-v .cu-no{left:0}
+.map .cu-v :is(.cu-v2,.cu-v3){flex:none;width:auto;font-size:13px;line-height:19px}
+.map .cu-v .cu-v3{width:88px}.map .cu-v3>.b>.f{padding:0 5px}.map .cu-v3>.b{margin-left:-10px}.map .cu-v3>i+.b{margin-left:-7px}.map .cu-v3>i+.b>.f{padding-left:6px}
+.map .cu-k ol{padding-left:44px}
+.map .cu-w3 .cu-lock:not(:first-child)::before{content:" \00b7  "}
+
+/* ---- the map ---- */
+/* its categories, in rows of about the same length */
+#curriculum{--slate:#3F6283}
+.cu-cs{flex:none;padding:6px 20px 8px 40px;text-wrap:balance;user-select:none;-webkit-user-select:none}
+.cu-cc{all:unset;box-sizing:border-box;display:inline-flex;vertical-align:top;align-items:center;gap:8px;max-width:calc(100% - 8px);height:32px;margin:0 8px 8px 0;padding:0 12px 0 10px;border:1px solid var(--line);border-radius:7px;font-size:13px;line-height:20px;color:var(--ink);white-space:nowrap;cursor:pointer;transition:background-color .09s linear,border-color .09s linear}
+.cu-cc>svg{flex:none;stroke:var(--ph);stroke-width:1.2}
+.cu-cc>svg path{display:none;stroke-width:1.6}
+.cu-cc>span:not(.n){overflow:hidden;text-overflow:ellipsis}
+.cu-cc>.n{margin-left:2px;font-size:12.5px;color:var(--gray);font-variant-numeric:tabular-nums}
+.cu-cc.over{background:color-mix(in srgb,var(--pill) 40%,transparent);border-color:color-mix(in srgb,var(--slate) 45%,var(--line))}
+.cu-cc[aria-checked="true"]{background:var(--pill);border-color:var(--slate)}
+.cu-cc[aria-checked="true"]>svg{stroke:var(--slate)}
+.cu-cc[aria-checked="true"]>svg path{display:block}
+.cu-cc:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.cu-m{position:relative;min-width:0;min-height:0;overflow:hidden}
+.cm{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;stroke:none}
+.cm.drag,.cm.drag .cm-n{cursor:grabbing}
+.cm-e{stroke:color-mix(in srgb,var(--line) 45%,var(--ph));stroke-width:1.2;stroke-linecap:butt;transition:opacity .12s linear}
+.cm-e.up{stroke:var(--ink);stroke-width:1.9}
+.cm-e.down{stroke:var(--live);stroke-width:1.9}
+.cm-e.dim{opacity:.18}
+.cm-a{stroke:none}
+.cm-a.up{fill:var(--ink)}
+.cm-a.down{fill:var(--live)}
+.cm-n{cursor:pointer}
+.cm-n .hit{fill:transparent}
+.cm-n .bg{fill:var(--paper)}
+.cm-n text{fill:var(--ink);font-size:14px}
+.cm-n .dot{fill:var(--paper);stroke:var(--ph);stroke-width:1.6}
+.cm-n.learning .dot{stroke:var(--live);stroke-width:2.4}
+.cm-n.done .dot{fill:var(--ink);stroke:var(--ink)}
+.cm-n .halo{stroke:none;stroke-width:1.5}
+.cm-n.up .halo{stroke:var(--ink)}
+.cm-n.down .halo{stroke:var(--live)}
+.cm-n:is(.sel,.at) .bg{fill:var(--pill)}
+.cm-n .star{fill:var(--ink)}
+.cm-n:not(.starred) .star{display:none}
+.cm-n:is(.dot,text),.cm-n .dot,.cm-n text,.cm-n .star{transition:opacity .12s linear}
+.cm-n.dim :is(.dot,text,.star){opacity:.2}
+.cm-n.dim .bg{fill:var(--paper)}
+/* categories: c-in = of a highlighted one, c-edge = a line in or out of it, c-out = the rest */
+.cm-e.c-in{stroke:var(--slate);stroke-width:1.9}
+.cm-e.c-edge{stroke:var(--slate);stroke-width:1;opacity:.4}
+.cm-e.c-out{opacity:.17}
+.cm-n.c-out :is(.dot,text,.star){opacity:.17}
+.cm-n.c-out .bg{fill:var(--paper)}
+.cm-n.c-in .halo{fill:var(--slate);fill-opacity:.13}
+.cm-n.c-in.todo .dot{stroke:var(--slate);stroke-width:2.4}
+.cm-n.c-in:is(.learning,.done) .halo{stroke:var(--slate);stroke-width:1.9}   /* the dot keeps its state, the ring is around it */
+
+/* ---- new, delete, the empty page ---- */
+.cu-0{flex:1;display:flex;align-items:center;justify-content:center;padding:0 24px 80px}
+.cu-f{display:grid;gap:18px;width:100%}
+.cu-f.busy :is(.cu-q,.cu-o){opacity:.5;pointer-events:none}
+.cu-f .cu-go{padding-top:4px}
+.cu-f p{margin:0;font-size:13.5px;line-height:20px}
+.cu-q{display:flex;align-items:baseline;gap:16px;font-size:14.5px;color:var(--gray)}
+.cu-q>span{flex:none;width:104px}
+.cu-q input{all:unset;flex:1;min-width:0;padding:5px 0;border-bottom:1px solid var(--line);color:var(--ink);caret-color:var(--ink)}
+.cu-q input:focus{border-color:var(--ink)}
+.cu-q input::placeholder{color:var(--ph)}
+.cu-ms{padding-top:2px}
+.cu-f.first>.cu-ms{display:grid;gap:8px}
+.cu-sd[open]{display:grid;gap:14px}
+.cu-sd h2{margin:0}
+.cu-sd .cu-src{max-height:40vh;overflow-y:auto}
+.cu-sd>.cu-go{padding-top:2px}
+.cu-gs{flex-wrap:wrap;row-gap:8px}
+.cu-gs>div{flex:1;min-width:min-content;display:flex;flex-direction:column;gap:8px}
+.cu-gs .seg{align-self:flex-start}
+.cu-pk{position:relative;color:var(--ink)}
+.cu-pk select{all:unset;min-height:20px;padding:6px 18px 5px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.cu-pk select:focus-visible{border-color:var(--ink)}
+.cu-pk select:disabled{color:var(--ph);cursor:default}
+.cu-pk::after{content:"\25be"/"";position:absolute;right:2px;top:5px;color:var(--gray);pointer-events:none}
+.cu-o{display:flex;align-items:center;gap:9px;font-size:14px;cursor:pointer}
+.cu-o input{accent-color:var(--ink);margin:0}
+.cu-f.first{max-width:520px}
+.cu-f.first>.cu-q:first-child{font-size:22px;line-height:30px;gap:10px}
+.cu-f.first>.cu-q:first-child>span{width:auto}
+.cu-f.first>.cu-q:not(:first-child)>span{width:auto}
+.cu-dlg{width:min(520px,calc(100vw - 48px));box-sizing:border-box;padding:24px 26px;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);box-shadow:0 14px 40px rgba(43,41,37,.14);font-size:14.5px;line-height:1.5}
+.cu-dlg::backdrop{background:rgba(43,41,37,.16)}
+.cu-dlg h2{font-size:17px;line-height:24px}
+.cu-dlg>p{margin:0;color:var(--gray)}
+
+@media (max-width:1000px){
+  .cu-b.map{grid-template-columns:minmax(0,1fr) 290px}
+}
+@media (max-width:440px){
+  .cu-gs .seg>.b>.f{padding:0 7px}
+}
+@media (max-width:760px){
+  .cu-h{height:auto;flex-wrap:wrap;gap:4px 14px;padding:4px 16px 10px}
+  .cu-s{font-size:16px}
+  .cu-cs{padding:2px 8px 2px 16px;white-space:nowrap;overflow-x:auto;scrollbar-width:none}   /* one row, so that the map keeps its room */
+  .cu-b.map{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+  .cu-t{padding:8px 6px 32px}
+  .cu-d,.map .cu-d{padding:16px 16px 32px}
+  .map .cu-d{border-left:0;border-top:1px solid var(--line)}
+  .cu-d :is(.cu-xl,.cu-xp){padding-left:26px}
+  .cu-d>.cu-pa{padding-left:16px}
+  .cu-d h2{font-size:21px;line-height:27px}
+  .cu-vb,.cu-vf{flex-wrap:wrap}
+  .cu-vb h2{flex-basis:100%}
+}
+
+.cu-guide .cu-t{padding-top:20px}
+.cu-guide .cu-l{margin-bottom:12px}
+.cu-guide .cu-i{padding-block:5px}
+.cu-guide .cu-step-label{margin-bottom:8px;color:var(--gray);font-size:13px}
+.cu-guide .cu-x{max-width:72ch;margin-top:20px}
+.cu-guide .cu-readings{list-style:none;padding:0;margin:0}
+.cu-guide .cu-readings li{display:flex;align-items:baseline;gap:8px}
+.cu-guide .cu-resource-kind{flex:none;background:#F6F4EF;border:1px solid #E3DED4;border-radius:4px;padding:1px 6px;color:var(--gray);font-size:12px;line-height:1.4}
+.cu-guide .cu-readings li+li{margin-top:8px}
+.cu-guide .cu-readings a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.cu-step-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}

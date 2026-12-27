@@ -1,12 +1,17 @@
 [project]
 name = "amadeus"
 version = "0.1.0"
-description = "Amadeus: a Kurisu-style desktop assistant core (event pipeline, gatekeeper, persona) for Open-LLM-VTuber."
+description = "Amadeus: a Kurisu-style desktop assistant core (event pipeline, gatekeeper, persona)."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2",
     "pyyaml",
+    "sympy>=1.14",
+    # the figures of the Board (core/board/render.py), drawn here
+    "matplotlib>=3.9",
+    "schemdraw>=0.19",
+    "pygments>=2.18",
 ]
 
 [project.optional-dependencies]

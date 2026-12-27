@@ -13,8 +13,8 @@ from tests.conftest import make_batch, make_config, make_event
 
 TODAY = {
     "date": "2026-12-01",
-    "schedule": [{"start": "14:00", "title": "Western Philosophy seminar", "location": "Arts 1.03"}],
-    "open_tasks": [{"title": "Problem sheet 5", "due": "2026-12-03", "course": "Analog Circuits"}],
+    "schedule": [{"start": "14:00", "title": "English Literature seminar", "location": "Arts 1.03"}],
+    "open_tasks": [{"title": "Problem sheet 5", "due": "2026-12-03", "course": "Linear Algebra"}],
     "completed_tasks": [{"title": "Review lecture 8"}],
     "notes": ["Bed before midnight"],
 }
@@ -38,7 +38,7 @@ def test_structure_system_fewshots_then_state(config, persona, log, clock):
     write_today(config)
     msgs = builder(config, persona, log).build(timer_batch(clock), clock.now())
     assert msgs[0].role == "system"
-    assert "You are Amadeus" in msgs[0].content
+    assert msgs[0].content.startswith("You are ") and "Amadeus" not in msgs[0].content
     assert '{"should_speak"' in msgs[0].content and "ONLY one JSON object" in msgs[0].content
     assert "[smirk]" in msgs[0].content  # allowed tags listed
     shots = msgs[1:-1]
@@ -56,7 +56,7 @@ def test_few_shot_limit(tmp_path, persona, log, clock):
 def test_includes_today_json(config, persona, log, clock):
     write_today(config)
     state = builder(config, persona, log).build(timer_batch(clock), clock.now())[-1].content
-    for needle in ("Western Philosophy seminar", "Problem sheet 5", "Review lecture 8", "Bed before midnight"):
+    for needle in ("English Literature seminar", "Problem sheet 5", "Review lecture 8", "Bed before midnight"):
         assert needle in state
     assert "warning" not in state
 
@@ -119,11 +119,17 @@ def test_log_tail_zero_and_empty_log(tmp_path, persona, log, clock):
 
 
 def test_reply_language_instruction(tmp_path, persona, log, clock):
-    cfg = make_config(tmp_path, context=ContextConfig(reply_language="ja-JP"))
+    # LANG: the proactive line is written in the voice language of the setting (conftest: Japanese), not config
+    cfg = make_config(tmp_path, context=ContextConfig(reply_language="en"))
     msgs = builder(cfg, persona, log).build(timer_batch(clock), clock.now())
-    assert "Reply in ja-JP" in msgs[0].content
+    assert "Reply in Japanese" in msgs[0].content
     assert "{reply_language}" not in msgs[0].content
-    assert "write the message in ja-JP" in msgs[-1].content
+    assert "write the message in Japanese only" in msgs[-1].content
+    from core import language
+
+    language.reset_for_tests("zh", "en")
+    msgs = builder(cfg, persona, log).build(timer_batch(clock), clock.now())
+    assert "write the message in Simplified Chinese (Mandarin) only" in msgs[-1].content
 
 
 def test_event_batch_and_user_speech_note(config, persona, log, clock):

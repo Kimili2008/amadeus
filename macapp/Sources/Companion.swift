@@ -6,14 +6,46 @@ final class CompanionWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
-/// The companion: OLV at http://localhost:12393 exactly as the browser shows it, in a transparent window.
+/// The page fills the window up to its top edge, under the clear title bar. A press in that strip which moves drags the
+/// window; one that does not is a click for the page.
+final class CompanionWebView: WKWebView {
+    static let titleStrip: CGFloat = 28
+    static let trafficLights: CGFloat = 72
+    static let dragSlop: CGFloat = 3
+    var stripDrags = false
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        let fromTop = isFlipped ? p.y : bounds.height - p.y
+        guard stripDrags, fromTop <= Self.titleStrip, p.x > Self.trafficLights, let win = window else {
+            super.mouseDown(with: event); return
+        }
+        let start = NSEvent.mouseLocation, origin = win.frame.origin
+        var dragging = false
+        while let e = win.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantFuture, inMode: .eventTracking, dequeue: true) {
+            if e.type == .leftMouseUp {
+                if !dragging { super.mouseDown(with: event); super.mouseUp(with: e) }
+                return
+            }
+            let now = NSEvent.mouseLocation
+            if hypot(now.x - start.x, now.y - start.y) >= Self.dragSlop { dragging = true }
+            if dragging { win.setFrameOrigin(NSPoint(x: origin.x + now.x - start.x, y: origin.y + now.y - start.y)) }
+        }
+    }
+}
+
+/// The companion: the core web UI. A normal macOS window, and borderless only while it is a small thing on the desktop.
 @MainActor
-final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
-    static let olvURL = URL(string: "http://localhost:12393")!
+final class CompanionController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    static let pageURL = URL(string: "http://127.0.0.1:12394/ui/?embed")!
     static let defaultSize = NSSize(width: 480, height: 820)
 
     let window: CompanionWindow
-    let webView: WKWebView
+    let webView: CompanionWebView
+    /// The window as a small widget on the desktop, when the page asks for it (CompactWidget.swift).
+    let widget: CompactWidget
+    private var levelNow = (onTop: false, dimOn: false)
+    private var dev = false
     private var retryTimer: Timer?
     private var attempt = 0
     private var showingPlaceholder = false
@@ -27,25 +59,31 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
     private(set) var miniOn = false
     /// CALLFIX4: mini (transparent page) only after the page loaded and the login overlay is gone.
     private var miniGate = MiniGate()
+    private var orbRect = CGRect.zero
     private var miniRects: [CGRect] = []
     private var miniMonitors: [Any] = []
     private var miniTimer: Timer?
     var micLive: Bool?
     var onChange: (() -> Void)?
-    /// Hooks from OLV's page: {"cmd":"clickThrough"|"dim"|"mute"|"proactiveSuppressed"|"callAnswer"|"callDecline", ...}
+    /// Hooks from the companion page: {"cmd":"clickThrough"|"dim"|"mute"|"proactiveSuppressed"|"callAnswer"|"callDecline", ...}
     var onPageCommand: ((String, [String: Any]) -> Void)?
-    /// LOCK1: OLV's page finished loading (the lock screens are rebuilt from the app's state).
+    /// LOCK1: the companion page finished loading (the lock screens are rebuilt from the app's state).
     var onPageLoad: (() -> Void)?
 
     override init() {
         let frame = CompanionController.defaultFrame()
         window = CompanionWindow(contentRect: frame, styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
         let cfg = WKWebViewConfiguration()
-        cfg.websiteDataStore = .default()                 // persistent: OLV's localStorage survives restarts
+        cfg.websiteDataStore = .default()                 // persistent: localStorage survives restarts
         cfg.mediaTypesRequiringUserActionForPlayback = [] // TTS audio may autoplay
         // (allowsInlineMediaPlayback is iOS-only; macOS WKWebView always plays inline)
-        webView = WKWebView(frame: NSRect(origin: .zero, size: frame.size), configuration: cfg)
+        // what this app can do for the page beyond the first version of the bridge
+        cfg.userContentController.addUserScript(WKUserScript(source: "window.__amdNative = Object.freeze({ compact: true });",
+                                                             injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView = CompanionWebView(frame: NSRect(origin: .zero, size: frame.size), configuration: cfg)
+        widget = CompactWidget(window: window)
         super.init()
+        widget.onChange = { [weak self] in self?.widgetChanged() }
 
         cfg.userContentController.add(WeakScriptHandler(self), name: "amadeus")
         webView.navigationDelegate = self
@@ -56,14 +94,14 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         webView.underPageBackgroundColor = .clear
 
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.contentView = webView
         window.minSize = NSSize(width: 200, height: 260)
         window.setFrame(frame, display: false)
 
         applyMode(dev: Settings.shared.devMode)
-        installIdleScript()
 
-        // Ctrl+Opt+drag anywhere moves the borderless window (the page itself eats normal drags).
+        // Ctrl+Opt+drag anywhere moves the window (the page itself eats normal drags).
         dragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] e in
             guard let self, e.window === self.window else { return e }
             let f = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -83,54 +121,97 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
     // MARK: window modes
 
     func applyMode(dev: Bool) {
-        let frame = window.frame
-        if dev {
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.title = "Amadeus — companion (dev mode)"
-            window.isOpaque = true
-            window.backgroundColor = .windowBackgroundColor
-            window.hasShadow = true
-            webView.setValue(true, forKey: "drawsBackground")
-        } else {
-            window.styleMask = [.borderless, .resizable]
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.hasShadow = false
-            webView.setValue(false, forKey: "drawsBackground")
-            webView.underPageBackgroundColor = .clear
+        leaveWidget()
+        self.dev = dev
+        webView.setValue(dev, forKey: "drawsBackground")
+        webView.underPageBackgroundColor = dev ? nil : .clear
+        updateChrome()
+    }
+
+    /// The page is only a small thing on the desktop (the mini orb, or a widget), not the full window.
+    private var bare: Bool { !dev && (miniOn || widget.on) }
+
+    /// One place decides the frame of the window, from its state alone: the full window always has its traffic lights.
+    /// The page has the same size with and without them (.fullSizeContentView), so nothing in it moves.
+    private func updateChrome() {
+        let full: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let mask: NSWindow.StyleMask = bare ? [.borderless] : dev ? full : full.union(.fullSizeContentView)
+        if window.styleMask != mask {
+            let frame = window.frame
+            window.styleMask = mask
+            window.setFrame(frame, display: true)
+            window.makeFirstResponder(webView)
+            Log.info("window: \(bare ? "borderless" : "titled")")
         }
-        window.setFrame(frame, display: true)
+        window.title = dev ? "Amadeus — companion (dev mode)" : "Amadeus"
+        window.titleVisibility = dev ? .visible : .hidden
+        window.titlebarAppearsTransparent = !dev
+        window.isOpaque = !bare
+        window.backgroundColor = bare ? .clear : .windowBackgroundColor
+        window.hasShadow = !bare
+        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(b)?.isHidden = false }
+        webView.stripDrags = !bare && !dev
         window.invalidateShadow()
     }
 
+    /// The red button and Cmd+W hide the window, as the menu does; the app keeps running.
+    func windowShouldClose(_ sender: NSWindow) -> Bool { hide(); return false }
+    func windowDidMiniaturize(_ notification: Notification) { onChange?() }
+    func windowDidDeminiaturize(_ notification: Notification) { onChange?() }
+
     func applyLevel(onTop: Bool, dimOn: Bool) {
+        levelNow = (onTop, dimOn)
+        if !dev && (miniOn || widget.small) {   // the orb and the widget float above every app, on every Space
+            window.level = CompactWidget.level
+            window.collectionBehavior = CompactWidget.behavior
+            return
+        }
         if dimOn {
             // above the dim overlay (mainMenu - 1) so she glows above the dim
             window.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue)
         } else {
-            window.level = onTop ? .floating : .normal
+            window.level = .normal   // also with "always on top": other apps can cover the full window
         }
         window.collectionBehavior = onTop || dimOn ? [.canJoinAllSpaces, .fullScreenAuxiliary] : [.fullScreenAuxiliary]
+    }
+
+    private func widgetChanged() {
+        updateChrome()
+        applyLevel(onTop: levelNow.onTop, dimOn: levelNow.dimOn)
+        trackMouse()
+        if window.isVisible { window.orderFrontRegardless() }   // no activation, no focus
+        window.makeFirstResponder(webView)
+        onChange?()
+    }
+
+    /// The app itself needs the full window again; the page follows.
+    func leaveWidget() {
+        guard widget.on else { return }
+        widget.exit()
+        webView.evaluateJavaScript("window.amadeusUI?.leaveCompact?.()", completionHandler: nil)
     }
 
     var isVisible: Bool { window.isVisible }
 
     func show() {
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.orderFrontRegardless()
         if !clickThrough { window.makeKey() }
         onChange?()
     }
-    func hide() { window.orderOut(nil); onChange?() }
+    func hide() { leaveWidget(); window.orderOut(nil); onChange?() }
     func toggleVisible() { isVisible ? hide() : show() }
 
     /// Grow or shrink around `anchor`, clamped to the visible screen (same rules as hands).
     /// The window fills the screen at launch, so grow is a no-op until you shrink first.
     func scale(by k: CGFloat, anchor: String = "center") {
+        guard !widget.on else { Log.info("companion size: ignored while the window is a widget"); return }
         let vf = window.screen?.visibleFrame ?? CompanionController.defaultFrame()
         applyFrame(Self.computeFrame(current: window.frame, scale: k, anchor: anchor, screen: vf))
     }
 
     func resetSize() {
+        leaveWidget()
         applyFrame(CompanionController.defaultFrame())
     }
 
@@ -145,6 +226,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         case "reset":
             resetSize()
         case "set":
+            guard !widget.on else { Log.info("window_self set: ignored while the window is a widget"); return }
             let cw = (w ?? 1) * vf.width
             let ch = (h ?? 1) * vf.height
             let kW = window.frame.width == 0 ? 1 : cw / window.frame.width
@@ -191,10 +273,10 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
     private func connect() {
         retryTimer?.invalidate()
         DispatchQueue.global(qos: .userInitiated).async {
-            let up = Supervisor.probe(port: 12393)
+            let up = Supervisor.probe(port: 12394)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    if up { self.loadOLV() } else { self.showPlaceholder(); self.scheduleRetry() }
+                    if up { self.loadPage() } else { self.showPlaceholder(); self.scheduleRetry() }
                 }
             }
         }
@@ -209,6 +291,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     private func showPlaceholder() {
         setMini(false)
+        widget.exit()
         attempt += 1
         if !showingPlaceholder {
             showingPlaceholder = true
@@ -218,20 +301,10 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         }
     }
 
-    private func loadOLV() {
-        Log.info("OLV is up, loading \(CompanionController.olvURL.absoluteString)")
+    private func loadPage() {
         showingPlaceholder = false
         attempt = 0
-        // MINIFIX: OLV serves its files without Cache-Control, so WebKit kept reusing old copies of the page scripts
-        // (OLV's log showed no request for amadeus.js / amadeus-call-app.js on reload). Drop the HTTP caches (not
-        // localStorage) and load the page from the server, so a changed script always runs.
-        let types: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
-        WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.webView.load(URLRequest(url: CompanionController.olvURL, cachePolicy: .reloadIgnoringLocalCacheData))
-            }
-        }
+        webView.load(CoreHub.request(Self.pageURL))
     }
 
     func reload() {
@@ -250,6 +323,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         miniGate.pageStarted()
         setMini(false)
+        widget.exit()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -260,31 +334,33 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         Log.warn("companion web content process terminated; reconnecting")
         miniGate.pageStarted()
         setMini(false)
+        widget.exit()
         showingPlaceholder = false
         connect()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard isOLV(webView.url) else { return }
+        guard isCompanion(webView.url) else { return }
         applyIdleNow()
+        installPanels()
         refreshMicState()
         setCallPresence(away: callAway)
-        // CALLFIX4: is OLV's login overlay up? (amadeus-ui adds body.amd-locked while it shows)
-        webView.evaluateJavaScript("!!(document.body && document.body.classList.contains('amd-locked'))") { [weak self] r, _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let shown = (r as? Bool) ?? false
-                Log.info("companion page loaded (login page \(shown ? "shown" : "not shown"))")
-                self.perform(self.miniGate.pageFinished(loginShown: shown), why: "page loaded")
-                self.onPageLoad?()
-            }
-        }
+        perform(miniGate.pageFinished(loginShown: false), why: "page loaded")
+        onPageLoad?()
+    }
+
+    private func installPanels() {
+        guard let css = try? String(contentsOf: UI.page("panels.css")),
+              let script = try? String(contentsOf: UI.page("panels.js")) else { return }
+        webView.callAsyncJavaScript("const node = document.createElement('style'); node.textContent = css; document.head.appendChild(node)",
+                                    arguments: ["css": css], in: nil, in: .page, completionHandler: nil)
+        webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
     /// MINIFIX: what the page shows now: (mini layout, login overlay up).
     private func readPage(_ done: @escaping @MainActor (_ mini: Bool, _ locked: Bool) -> Void) {
         webView.evaluateJavaScript("""
-        (function(){ var b = document.body; return b ? [b.classList.contains('amd-mini'), b.classList.contains('amd-locked')] : [false, false]; })()
+        (function(){ var b = document.body; return b ? [window.amadeusUI?.info().orb === true, b.classList.contains('amd-locked')] : [false, false]; })()
         """) { r, _ in
             let a = r as? [Bool] ?? [false, false]
             MainActor.assumeIsolated { done(a.first ?? false, a.count > 1 ? a[1] : false) }
@@ -331,14 +407,14 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
-        if url.isFileURL || isLocal(url) || url.scheme == "about" || url.scheme == "blob" || url.scheme == "data" {
+        if isCompanion(url) || url == UI.page("connecting.html") || url.scheme == "about" {
             decisionHandler(.allow)
         } else {
             if action.targetFrame?.isMainFrame ?? true, url.scheme == "http" || url.scheme == "https" {
                 NSWorkspace.shared.open(url)
                 decisionHandler(.cancel)
             } else {
-                decisionHandler(.allow) // sub-frames / resources of the OLV page
+                decisionHandler(.cancel)
             }
         }
     }
@@ -349,13 +425,13 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         return nil
     }
 
-    // MARK: microphone permission (localhost only)
+    // MARK: microphone and camera permission (localhost only)
 
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
                  type: WKMediaCaptureType, decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) {
         let local = origin.host == "localhost" || origin.host == "127.0.0.1"
-        // Camera is denied on purpose: no camera usage description / entitlement in v1.
-        let ok = local && type == .microphone
+        // Each is opened only by its own button on the page; macOS asks the user the first time (Info.plist).
+        let ok = local && origin.port == 12394 && frame.isMainFrame && (type == .microphone || type == .camera)
         Log.info("media capture request from \(origin.protocol)://\(origin.host):\(origin.port) type \(type.rawValue) -> \(ok ? "grant" : "deny")")
         decisionHandler(ok ? .grant : .deny)
     }
@@ -364,13 +440,28 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         guard let h = url?.host else { return false }
         return h == "localhost" || h == "127.0.0.1"
     }
-    private func isOLV(_ url: URL?) -> Bool { isLocal(url) && url?.port == 12393 }
+    private func isCompanion(_ url: URL?) -> Bool {
+        guard let url, url.scheme == "http", url.host == "127.0.0.1", url.port == 12394 else { return false }
+        return url.path == "/ui" || url.path.hasPrefix("/ui/")   // URL.path drops the last slash of "/ui/"
+    }
 
-    // MARK: JS bridge from OLV's page
+    // MARK: JS bridge from the companion page
 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
         let o = message.frameInfo.securityOrigin
-        guard o.host == "localhost" || o.host == "127.0.0.1" else { return }
+        guard o.host == "127.0.0.1", o.port == 12394, message.frameInfo.isMainFrame else { return }
+        if let body = message.body as? [String: Any], body["type"] as? String == "orb" {
+            let x = body["x"] as? Double ?? 0, y = body["y"] as? Double ?? 0
+            orbRect = CGRect(x: x - 80, y: y - 80, width: 160, height: 160)
+            setMini(body["on"] as? Bool == true)
+            return
+        }
+        if let body = message.body as? [String: Any], let type = body["type"] as? String, type == "compact" || type == "orbMove" {
+            if type == "orbMove" { widget.move(body) }
+            else if body["on"] as? Bool != true { widget.exit() }
+            else if !miniOn && !dev { widget.enter(body) }
+            return
+        }
         guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
         switch cmd {
         case "clickThrough", "dim", "mute", "proactiveSuppressed", "callAnswer", "callDecline", "lockKey":
@@ -400,7 +491,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
                 pageExitMini()
                 _ = miniGate.requestMini()
             }
-        case "miniRects":
+        case "orbRects":
             let arr = body["rects"] as? [[String: Any]] ?? []
             miniRects = arr.compactMap { d in
                 func n(_ k: String) -> CGFloat? { (d[k] as? NSNumber).map { CGFloat(truncating: $0) } }
@@ -419,6 +510,16 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         guard on != miniOn else { return }
         miniOn = on
         Log.info("mini mode \(on ? "on" : "off") (user click-through \(clickThrough))")
+        if !on { miniRects = [] }
+        updateChrome()
+        applyLevel(onTop: levelNow.onTop, dimOn: levelNow.dimOn)
+        trackMouse()
+        onChange?()   // AMA-23: mini counts as "away" for calls
+    }
+
+    /// Follow the pointer while only a part of the window takes clicks: mini mode, or a widget that is not a full rectangle.
+    private func trackMouse() {
+        let on = miniOn || (widget.small && !widget.hit.isEmpty)
         miniMonitors.forEach { NSEvent.removeMonitor($0) }
         miniMonitors = []
         miniTimer?.invalidate(); miniTimer = nil
@@ -434,36 +535,29 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
             miniTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updateMouse() }
             }
-        } else {
-            miniRects = []
         }
         updateMouse()
-        onChange?()   // AMA-23: mini counts as "away" for calls
     }
 
     // MARK: AMA-23 calls (page side: amadeus-ui/phone/amadeus-call-app.js)
 
     private var callAway = false
 
-    /// away = hold back OLV's idle lines (the page also treats its own mini mode as away).
     func setCallPresence(away: Bool) {
+        guard away != callAway else { return }
         callAway = away
-        guard !showingPlaceholder else { return }
-        webView.evaluateJavaScript("window.__amdCallPresence && window.__amdCallPresence({away: \(away)})", completionHandler: nil)
+        CoreHub.post("voice/idle", ["away": away])
     }
 
-    /// Release the held idle line (or a fresh ai-speak-signal) so OLV generates and speaks it.
-    /// CALLFIX4: `call` (reason) and `answeredAt` (epoch ms) tag the released signal for the bridge's greeting.
     func callSpeak(fresh: Bool = false, call: String? = nil, answeredAt: Int? = nil) {
-        let safe = (call ?? "").filter { $0.isLetter || $0.isNumber || $0 == "_" }
-        let info = call == nil ? "null" : "{call: '\(safe)', answered_at: \(answeredAt ?? 0)}"
-        webView.evaluateJavaScript("window.__amdCallSpeak ? window.__amdCallSpeak(\(fresh), \(info)) : 'no-script'") { r, e in
-            Log.info("calls: speak -> \(r as? String ?? "nil")\(e.map { " err=\($0.localizedDescription)" } ?? "")")
-        }
+        var body: [String: Any] = ["proactive": true]
+        if let call { body["call"] = ["reason": call, "answered_at": answeredAt ?? 0] as [String: Any] }
+        CoreHub.post("turn", body)
     }
 
     /// AMA-23 (t308u): drive the incoming-call look on the existing small phone (page: window.__amdCallUi).
     func callUI(_ action: String, borrow: Bool = false) {
+        if action == "ring" { leaveWidget() }   // its answer button is in the page, not in the widget
         webView.evaluateJavaScript("window.__amdCallUi ? window.__amdCallUi('\(action)', {borrow: \(borrow)}) : 'no-script'") { r, e in
             Log.info("calls: phone ui \(action) -> \(r as? String ?? "nil")\(e.map { " err=\($0.localizedDescription)" } ?? "")")
         }
@@ -471,43 +565,36 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     /// Bring the companion window up without taking keyboard focus (it shows only the small phone while a call rings).
     func showPhoneOnly() {
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.orderFrontRegardless()
     }
 
     func callDrop() {
-        webView.evaluateJavaScript("window.__amdCallDrop && window.__amdCallDrop()", completionHandler: nil)
+        callUI("end")
     }
 
     /// Leave mini mode (MINIFIX: through the page's amadeus.restoreBig(); the restore bar is gone).
     func exitMini() {
+        leaveWidget()
         miniGate.cancel()
         pageExitMini()
     }
 
     private func pageExitMini() {
-        webView.evaluateJavaScript("""
-        (function(){ if (!document.body || !document.body.classList.contains('amd-mini')) return 0;
-          if (window.amadeus && window.amadeus.restoreBig) { window.amadeus.restoreBig(); return 1; }
-          if (window.AmadeusPhone && window.AmadeusPhone.mode) { window.AmadeusPhone.mode('large'); return 2; }
-          return -1; })()
-        """) { r, _ in
-            if let n = (r as? NSNumber)?.intValue, n != 0 { Log.info("mini: leave mini -> \(n)") }
-        }
+        webView.evaluateJavaScript("window.amadeusUI?.requestOrb(false)", completionHandler: nil)
     }
 
     /// LOCK1: switch the page to mini (the small phone) the way the M key does; no-op if already mini.
     /// CALLFIX4: waits until the page has loaded and the login page is gone (MiniGate).
     func enterMini() {
+        leaveWidget()
         let a = miniGate.requestMini()
         if a == .none { Log.info("mini: requested; waiting for the page to load and the login to finish"); return }
         perform(a, why: "requested")
     }
 
     private func pageEnterMini() {
-        webView.evaluateJavaScript("""
-        (function(){ if (document.body.classList.contains('amd-mini')) return 0;
-          if (window.amadeus && window.amadeus.miniToggle) { window.amadeus.miniToggle(); return 1; } return -1; })()
-        """) { r, _ in Log.info("lock: enter mini -> \((r as? NSNumber)?.intValue ?? -2)") }
+        webView.evaluateJavaScript("window.amadeusUI?.requestOrb(true)", completionHandler: nil)
     }
 
     /// LOCK1: drive the study lock screens in the page (amadeus-ui/phone/amadeus-lock-app.js).
@@ -516,6 +603,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         guard !showingPlaceholder else { return }
         let json = (try? JSONSerialization.data(withJSONObject: data)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let safe = action.filter { $0.isLetter }
+        if ["card", "list", "countdown", "error"].contains(safe) { leaveWidget() }
         webView.evaluateJavaScript("window.__amdLockUi ? window.__amdLockUi('\(safe)', \(json)) : 'no-script'") { r, e in
             if safe != "locked" || e != nil {
                 Log.info("lock: page ui \(safe) -> \(r as? String ?? "nil")\(e.map { " err=\($0.localizedDescription)" } ?? "")")
@@ -524,14 +612,14 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 
     /// Is the cursor over something the page reported as interactive?
-    private func cursorOverMiniRect() -> Bool {
-        guard window.isVisible, !miniRects.isEmpty else { return false }
+    private func cursorOver(_ rects: [CGRect]) -> Bool {
+        guard window.isVisible, !rects.isEmpty else { return false }
         let pw = window.convertPoint(fromScreen: NSEvent.mouseLocation)
         let p = webView.convert(pw, from: nil)
         let top = webView.isFlipped ? p.y : webView.bounds.height - p.y   // top-left origin like CSS
         let k = max(0.01, webView.pageZoom * webView.magnification)         // points -> CSS px (Retina-independent)
         let css = CGPoint(x: p.x / k, y: top / k)
-        return miniRects.contains { $0.contains(css) }
+        return rects.contains { $0.contains(css) }
     }
 
     private func updateMouse() {
@@ -541,7 +629,10 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         } else if miniOn {
             // keep interactive while a button is held after pressing on the phone (dragging it around)
             let held = (NSEvent.pressedMouseButtons & 1) != 0 && !window.ignoresMouseEvents
-            ignore = !(held || cursorOverMiniRect())
+            ignore = !(held || cursorOver(miniRects.isEmpty ? [] : [orbRect] + miniRects))
+        } else if widget.small && !widget.hit.isEmpty {
+            let held = (NSEvent.pressedMouseButtons & 1) != 0 && !window.ignoresMouseEvents
+            ignore = !(held || cursorOver(widget.hit))
         } else {
             ignore = false
         }
@@ -561,34 +652,15 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         }
     }
 
-    // MARK: mic (OLV has no native mic API: drive its mic button)
-
-    /// Finds OLV's mic button (tagged by amadeus.js as data-amd-btn="mic"; falls back to the SVG signature).
-    private static let micFinder = """
-    (function(){
-      var b = document.querySelector('button[data-amd-btn="mic"]');
-      function sig(x){ var s = x.querySelector('svg'); return s ? s.innerHTML : ''; }
-      if (!b) { b = Array.prototype.slice.call(document.querySelectorAll('footer button, button')).find(function(x){
-        var s = sig(x); return s.indexOf('M5 3a3') >= 0 || s.indexOf('M9.486') >= 0 || s.indexOf('M13 8c0') >= 0; }); }
-      if (!b) return null;
-      var on = b.dataset.on ? b.dataset.on === '1' : sig(b).indexOf('M5 3a3') >= 0;
-      return { b: b, on: on };
-    })()
-    """
-
     /// want: nil = toggle. Calls back with the new state (nil = mic button not found).
     func setMic(_ want: Bool?, completion: ((Bool?) -> Void)? = nil) {
         let w = want.map { $0 ? "true" : "false" } ?? "null"
-        let js = """
-        (function(want){ var m = \(CompanionController.micFinder); if (!m) return 'none';
-          if (want === null || want !== m.on) { m.b.click(); return m.on ? 'off' : 'on'; }
-          return m.on ? 'on' : 'off'; })(\(w))
-        """
+        let js = "window.__amdMic?.(\(w))"
         webView.evaluateJavaScript(js) { [weak self] r, _ in
             MainActor.assumeIsolated {
                 let s = r as? String
                 let v: Bool? = s == "on" ? true : (s == "off" ? false : nil)
-                if s == "none" || s == nil { Log.warn("mic toggle: OLV mic button not found") }
+                if s == "none" || s == nil { Log.warn("mic toggle: microphone unavailable") }
                 self?.micLive = v
                 self?.onChange?()
                 completion?(v)
@@ -599,7 +671,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     func refreshMicState() {
         guard !showingPlaceholder else { micLive = nil; return }
-        let js = "(function(){ var m = \(CompanionController.micFinder); return m ? (m.on ? 'on' : 'off') : 'none'; })()"
+        let js = "window.__amdMic?.('state')"
         webView.evaluateJavaScript(js) { [weak self] r, _ in
             MainActor.assumeIsolated {
                 let s = r as? String
@@ -609,35 +681,6 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
         }
     }
 
-    // MARK: proactive idle interval (OLV frontend localStorage)
-
-    /// OLV keeps "AI speaks proactively" in localStorage["proactiveSpeakSettings"] =
-    /// {allowProactiveSpeak, idleSecondsToSpeak (default 5), allowButtonTrigger}, read once when React mounts.
-    /// A document-start user script writes our value before the app reads it.
-    private func idleScriptSource() -> String {
-        let secs = Settings.shared.idleIntervalSeconds
-        let allow = Settings.shared.proactiveSpeak ? "true" : "false"
-        return """
-        (function(){ try {
-          if (!/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname) || location.port !== '12393') return;
-          var k = 'proactiveSpeakSettings', s = {};
-          try { s = JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { s = {}; }
-          if (typeof s.allowButtonTrigger !== 'boolean') s.allowButtonTrigger = false;
-          s.allowProactiveSpeak = \(allow);
-          s.idleSecondsToSpeak = \(secs);
-          localStorage.setItem(k, JSON.stringify(s));
-        } catch (e) {} })();
-        """
-    }
-
-    func installIdleScript() {
-        let ucc = webView.configuration.userContentController
-        ucc.removeAllUserScripts()
-        ucc.addUserScript(WKUserScript(source: idleScriptSource(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
-    }
-
-    /// Re-applies after each load and when the setting changes (takes effect on OLV's next mount/reload).
-    /// Debug: logs page facts relevant to the runtime test (idle setting, mic button, transparency).
     func debugProbe() {
         let js = """
         JSON.stringify({ url: location.href, placeholder: \(showingPlaceholder),
@@ -653,7 +696,7 @@ final class CompanionController: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 
     func applyIdleNow() {
-        installIdleScript()
-        if !showingPlaceholder { webView.evaluateJavaScript(idleScriptSource(), completionHandler: nil) }
+        CoreHub.post("voice/idle", ["away": callAway, "enabled": Settings.shared.proactiveSpeak,
+                                    "seconds": Settings.shared.idleIntervalSeconds])
     }
 }

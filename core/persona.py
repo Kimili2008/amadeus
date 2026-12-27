@@ -1,10 +1,4 @@
-"""Persona loading (system prompt, few-shots, emotion tags) and OLV prompt rendering.
-
-Note on Open-LLM-VTuber: OLV appends its own emotion-tag instructions (built from
-the Live2D model's emotionMap via its live2d expression prompt) to the persona
-prompt. The OLV rendering below therefore only demonstrates the tags in examples
-and does not repeat the JSON output contract, which is specific to this core.
-"""
+"""Load persona prompts, examples, and emotion tags."""
 
 from __future__ import annotations
 
@@ -12,10 +6,10 @@ import json
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StrictBool, StrictStr
 
 LANGUAGE_PLACEHOLDER = "{reply_language}"
-OLV_PROMPT_FILE = "olv_persona_prompt.txt"
+PROMPT_FILE = "persona_prompt.txt"
 
 
 class FewShotReply(BaseModel):
@@ -45,12 +39,12 @@ class PersonaMeta(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    assistant_name: str = "Amadeus"
-    user_name: str = "Kimi"
+    assistant_name: str = "Assistant"
+    user_name: str = "User"
     emotion_tags: list[str]
     reply_language: str = "zh-CN"
     max_sentences: int = Field(3, ge=1)
-    olv_few_shots: list[str] = Field(default_factory=list)
+    prompt_few_shots: list[str] = Field(default_factory=list, validation_alias=AliasChoices("prompt_few_shots", "olv_few_shots"))
 
 
 class Persona(BaseModel):
@@ -76,10 +70,10 @@ def load_persona(directory: str | Path) -> Persona:
     return Persona(meta=meta, system_prompt_template=template, few_shots=shots, directory=d)
 
 
-def render_olv_prompt(persona: Persona, reply_language: str | None = None) -> str:
-    """Single-file prompt for OLV's conf.yaml `persona_prompt`."""
+def render_prompt(persona: Persona, reply_language: str | None = None) -> str:
+    """Render a standalone persona prompt."""
     by_id = {s.id: s for s in persona.few_shots}
-    chosen = [by_id[i] for i in persona.meta.olv_few_shots if i in by_id] or persona.few_shots[:10]
+    chosen = [by_id[i] for i in persona.meta.prompt_few_shots if i in by_id] or persona.few_shots[:10]
     lines = [persona.system_prompt(reply_language), "", "## Example exchanges", ""]
     lines.append(
         "These examples show tone only. They are written in English; reply in the language stated above."
@@ -95,7 +89,7 @@ def render_olv_prompt(persona: Persona, reply_language: str | None = None) -> st
     return "\n".join(lines).rstrip() + "\n"
 
 
-def write_olv_prompt(persona: Persona, out: str | Path | None = None, reply_language: str | None = None) -> Path:
-    path = Path(out) if out else persona.directory / OLV_PROMPT_FILE
-    path.write_text(render_olv_prompt(persona, reply_language), encoding="utf-8")
+def write_prompt(persona: Persona, out: str | Path | None = None, reply_language: str | None = None) -> Path:
+    path = Path(out) if out else persona.directory / PROMPT_FILE
+    path.write_text(render_prompt(persona, reply_language), encoding="utf-8")
     return path

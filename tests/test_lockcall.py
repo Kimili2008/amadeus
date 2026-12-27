@@ -10,11 +10,7 @@ from core.lock import (CALL_NOTE, CALL_NOTE_HANDOVER, NIGHT_NOTE_1, NIGHT_NOTE_2
                        opening_contradicts, opening_line)  # fmt: skip
 from tests.test_lock1 import make
 
-OLV_DIR = REPO_ROOT / "integrations" / "olv"
-if str(OLV_DIR) not in sys.path:
-    sys.path.insert(0, str(OLV_DIR))
 
-import lock_context  # noqa: E402
 
 # Japanese samples as escapes (the repository is ASCII only)
 STUDY_OVER = "\u52c9\u5f37\u306f\u7d42\u308f\u308a"                       # study is over
@@ -117,17 +113,3 @@ def test_correct_opening_is_audited_ok_and_plain_calls_are_not_checked(tmp_path,
 # --- bridge -----------------------------------------------------------------------------------
 
 
-def test_bridge_reports_the_opening_only_when_asked():
-    sent = []
-    posts = {"text": "", "check": "handover"}
-    cache = lock_context.LockContext(post=lambda url, body, t: dict(posts))
-    cache.text(proactive=True)
-    assert lock_context.report_opening("[joy] a ||EN|| b", cache=cache,
-                                       post=lambda url, body, t: sent.append((url, body)) or {},
-                                       runner=lambda fn: fn()) is True  # fmt: skip
-    assert sent == [(lock_context.OPENING_URL, {"text": "[joy] a ||EN|| b", "check": "handover"})]
-    assert lock_context.report_opening("x", cache=cache, post=lambda *a: sent.append(a), runner=lambda fn: fn()) is False
-    plain = lock_context.LockContext(post=lambda url, body, t: {"text": "note"})
-    plain.text(proactive=True)
-    assert lock_context.report_opening("x", cache=plain, post=lambda *a: sent.append(a), runner=lambda fn: fn()) is False
-    assert len(sent) == 1

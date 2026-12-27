@@ -1,4 +1,4 @@
-"""AMA-20: FileCalendar (Amadeus.app snapshot), agenda block, today.json tick, hub routes, OLV injection."""
+"""AMA-20: FileCalendar (Amadeus.app snapshot), agenda block, today.json tick, hub routes, context injection."""
 
 from __future__ import annotations
 
@@ -17,13 +17,7 @@ from core.events import CalendarPoller, FileCalendar, StubCalendar, parse_snapsh
 from core.hub import Hub
 from tests.conftest import LONDON, make_batch, make_config
 
-OLV_DIR = REPO_ROOT / "integrations" / "olv"
-if str(OLV_DIR) not in sys.path:
-    sys.path.insert(0, str(OLV_DIR))
 
-import agenda_context  # noqa: E402
-import intent  # noqa: E402
-import llm_actions  # noqa: E402
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=LONDON)
 
@@ -33,11 +27,11 @@ def snapshot(generated: datetime = NOW, status: str = "granted", events: list | 
         "version": 1, "generated_at": generated.isoformat(), "status": status, "timezone": "Europe/London",
         "calendars": [{"id": "c1", "title": "Uni", "on": True}],
         "events": events if events is not None else [
-            {"id": "e1@1", "title": "Analog Circuits lecture", "start": "2026-12-01T12:05:00+00:00",
+            {"id": "e1@1", "title": "Linear Algebra lecture", "start": "2026-12-01T12:05:00+00:00",
              "end": "2026-12-01T13:00:00+00:00", "all_day": False, "calendar": "Uni", "location": "Room 2.14"},
             {"id": "e2@1", "title": "Pay day", "start": "2026-12-01T00:00:00+00:00",
              "end": "2026-12-01T23:59:59+00:00", "all_day": True, "date": "2026-12-01", "calendar": "Uni"},
-            {"id": "e3@1", "title": "Philosophy seminar", "start": "2026-12-02T14:00:00+00:00",
+            {"id": "e3@1", "title": "Literature seminar", "start": "2026-12-02T14:00:00+00:00",
              "end": "2026-12-02T15:00:00+00:00", "all_day": False, "calendar": "Uni"},
             {"id": "e4@1", "title": "Next week", "start": "2026-12-05T09:00:00+00:00", "all_day": False},
             {"title": "broken, no start"},
@@ -67,9 +61,9 @@ def test_parse_snapshot_skips_bad_events() -> None:
 
 def test_file_calendar_upcoming_and_between(tmp_path: Path) -> None:
     cal = FileCalendar(write_snapshot(tmp_path / "c.json", snapshot()), warn=Warn())
-    assert [e.title for e in cal.upcoming(NOW, timedelta(minutes=10))] == ["Analog Circuits lecture"]
+    assert [e.title for e in cal.upcoming(NOW, timedelta(minutes=10))] == ["Linear Algebra lecture"]
     day = cal.between(NOW.replace(hour=0), NOW.replace(hour=0) + timedelta(days=1), now=NOW)
-    assert [e.title for e in day] == ["Pay day", "Analog Circuits lecture"]  # all-day first
+    assert [e.title for e in day] == ["Pay day", "Linear Algebra lecture"]  # all-day first
     assert cal.problem is None
 
 
@@ -111,7 +105,7 @@ def test_poller_reminds_from_real_snapshot(tmp_path: Path, clock) -> None:
     cal = FileCalendar(write_snapshot(tmp_path / "c.json", snapshot()), warn=Warn())
     poller = CalendarPoller(cal, clock, lead_times_min=[10])
     events = poller.poll()
-    assert [e.payload["title"] for e in events] == ["Analog Circuits lecture"]
+    assert [e.payload["title"] for e in events] == ["Linear Algebra lecture"]
     assert events[0].payload["minutes_until_start"] == 5
     clock.advance(60)
     assert poller.poll() == []  # fires once
@@ -149,7 +143,7 @@ def _today(cfg, date: str = "2026-12-01") -> Path:
     p.write_text(json.dumps({
         "date": date, "schedule": [], "notes": ["n1"],
         "open_tasks": [{"id": "t1", "title": "Problem sheet 5", "due": "2026-12-03"},
-                       {"id": "t2", "title": "Read Descartes"}, {"title": "Read Hume"}],
+                       {"id": "t2", "title": "Read Novel"}, {"title": "Read Poem"}],
         "completed_tasks": [{"title": "Lecture notes"}],
     }), encoding="utf-8")  # fmt: skip
     return p
@@ -163,8 +157,8 @@ def test_context_builder_includes_today_and_tomorrow(tmp_path: Path, persona, lo
     batch = make_batch(Event(kind=EventKind.SYSTEM, source="t", created_at=NOW))
     text = ContextBuilder(cfg, persona, log, cal).state_message(batch, NOW)
     assert "## Calendar (real, today and tomorrow)" in text
-    assert "12:05-13:00 Analog Circuits lecture @ Room 2.14" in text
-    assert "all day Pay day" in text and "14:00-15:00 Philosophy seminar" in text
+    assert "12:05-13:00 Linear Algebra lecture @ Room 2.14" in text
+    assert "all day Pay day" in text and "14:00-15:00 Literature seminar" in text
     assert "Next week" not in text
     assert "## Calendar" not in ContextBuilder(cfg, persona, log).state_message(batch, NOW)  # none configured
 
@@ -175,10 +169,10 @@ def test_agenda_text_and_payload(tmp_path: Path) -> None:
     cal = FileCalendar(write_snapshot(tmp_path / "c.json", snapshot()), warn=Warn())
     text = agenda_text(cfg, cal, NOW)
     assert "Today (Tue 2026-12-01):" in text and "Tomorrow (Wed 2026-12-02):" in text
-    assert "- open [t1] Problem sheet 5 (due 2026-12-03)" in text and "- open [-] Read Hume" in text
+    assert "- open [t1] Problem sheet 5 (due 2026-12-03)" in text and "- open [-] Read Poem" in text
     assert "dated 2026-11-30; tasks carried over" in text and "- done Lecture notes" in text
     payload = agenda_payload(cfg, cal, NOW)
-    assert [e["title"] for e in payload["tomorrow"]] == ["Philosophy seminar"]
+    assert [e["title"] for e in payload["tomorrow"]] == ["Literature seminar"]
     assert payload["text"] == text and payload["calendar_problem"] is None
     empty = agenda_text(cfg, None, NOW)
     assert "(nothing in the calendar)" in empty
@@ -201,8 +195,8 @@ def test_repo_today_example_still_valid() -> None:
 def test_complete_task_by_id_title_prefix(tmp_path: Path) -> None:
     p = _today(make_config(tmp_path))
     assert complete_task(p, "T1")["title"] == "Problem sheet 5"
-    assert complete_task(p, "read hume")["title"] == "Read Hume"
-    assert complete_task(p, "Read")["title"] == "Read Descartes"  # unique prefix now
+    assert complete_task(p, "read poem")["title"] == "Read Poem"
+    assert complete_task(p, "Read")["title"] == "Read Novel"  # unique prefix now
     data = json.loads(p.read_text(encoding="utf-8"))
     assert data["open_tasks"] == [] and len(data["completed_tasks"]) == 4 and data["notes"] == ["n1"]
     assert not [f for f in p.parent.iterdir() if f.name.startswith(".today")]  # no temp left
@@ -233,7 +227,7 @@ def test_hub_context_today_and_task_done(tmp_path: Path, clock) -> None:
     assert hub._post("task/done", {"task": "t2"})[0] == 200
     assert hub._post("task/done", {"task": "t2"})[0] == 404
     assert hub._post("task/done", {})[0] == 400
-    assert [t["title"] for t in json.loads(p.read_text(encoding="utf-8"))["open_tasks"]] == ["Problem sheet 5", "Read Hume"]
+    assert [t["title"] for t in json.loads(p.read_text(encoding="utf-8"))["open_tasks"]] == ["Problem sheet 5", "Read Poem"]
 
 
 def test_hub_get_route_over_http(tmp_path: Path, clock) -> None:
@@ -250,84 +244,3 @@ def test_hub_get_route_over_http(tmp_path: Path, clock) -> None:
         hub.stop()
 
 
-# --- OLV bridge side ----------------------------------------------------------------------
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.t = 0.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
-def test_agenda_cache_ttl_and_failure() -> None:
-    calls: list[str] = []
-    state = {"fail": False}
-    t = Clock()
-
-    def fetch(url: str, timeout: float) -> dict:
-        calls.append(url)
-        if state["fail"]:
-            raise OSError("refused")
-        return {"text": f"block {len(calls)}"}
-
-    cache = agenda_context.AgendaCache("http://x/context/today", fetch=fetch, now=t, ttl_s=60, fail_ttl_s=15)
-    assert cache.text() == "block 1" and cache.text() == "block 1" and len(calls) == 1
-    t.t = 61
-    state["fail"] = True
-    assert cache.text() == "" and len(calls) == 2
-    t.t = 70
-    assert cache.text() == "" and len(calls) == 2  # failure cached
-    t.t = 80
-    state["fail"] = False
-    assert cache.text() == "block 3"
-
-
-def test_augment_system_and_with_agenda(monkeypatch) -> None:
-    cache = agenda_context.AgendaCache(fetch=lambda u, t: {"text": "Today: lab 14:00"}, now=Clock())
-    out = agenda_context.augment_system("PERSONA", cache)
-    assert out.startswith("PERSONA\n\n## Kimi's schedule") and "Today: lab 14:00" in out and "task_done" in out
-    down = agenda_context.AgendaCache(fetch=lambda u, t: (_ for _ in ()).throw(OSError()), now=Clock())
-    assert agenda_context.augment_system("PERSONA", down) == "PERSONA"
-
-    monkeypatch.setattr(agenda_context, "_CACHE", cache)
-    args, kw = llm_actions.with_agenda((["m"], "SYS"), {"tools": None})
-    assert args[0] == ["m"] and "lab 14:00" in args[1] and kw == {"tools": None}
-    args, kw = llm_actions.with_agenda((["m"],), {"system": "SYS"})
-    assert "lab 14:00" in kw["system"]
-    args, kw = llm_actions.with_agenda((), {"messages": ["m"]})
-    assert "lab 14:00" in kw["system"]
-
-
-def test_wrapped_completion_sees_agenda(monkeypatch) -> None:
-    import asyncio
-
-    monkeypatch.setattr(agenda_context, "_CACHE", agenda_context.AgendaCache(fetch=lambda u, t: {"text": "AGENDA"}, now=Clock()))
-    seen: dict = {}
-
-    async def completion(messages, system=None, tools=None):
-        seen["system"] = system
-        yield "hello"
-
-    async def run() -> list:
-        return [x async for x in llm_actions.wrap_chat_completion(completion)(["m"], "SYS")]
-
-    assert asyncio.run(run()) == ["hello"]
-    assert seen["system"].startswith("SYS") and "AGENDA" in seen["system"]
-
-
-def test_task_done_action_validation_and_routing() -> None:
-    actions, drops = llm_actions.parse_payload('[{"name":"task_done","args":{"task":"t1"}}]')
-    assert actions == [{"type": "task_done", "task": "t1", "intent": "task_done"}] and drops == []
-    assert llm_actions.parse_payload('{"name":"task_done","args":{"task":""}}')[0] == []
-    assert llm_actions.parse_payload('{"name":"task_done","args":{"id":"t1"}}')[0] == []
-    posted: list = []
-
-    def poster(url, body, timeout):
-        posted.append((url, body))
-        return 200
-
-    assert intent.send_intent(actions[0], poster=poster) == "hub"
-    assert posted == [("http://127.0.0.1:12394/task/done", {"task": "t1"})]  # never to hands
-    assert intent.send_intent(actions[0], poster=lambda u, b, t: 404) == "failed"

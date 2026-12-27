@@ -232,14 +232,17 @@ def test_cmd_run_wires_phone_and_lights_routes(tmp_path, config, clock, capsys):
     def sleep(s):
         if not replies:
             url = re.search(r"Hub listening on (http://127\.0\.0\.1:\d+)", capsys.readouterr().out).group(1)
-            replies["ring"] = post_to_hub(url, "debug/ring", {"title": "Lab", "text": "[neutral] Go."})
-            replies["lights"] = post_to_hub(url, "debug/lights", {"step": 1})
-            replies["seen"] = post_to_hub(url, "phone/seen", {})
+            replies["refused"] = post_to_hub(url, "debug/ring", {"title": "Lab", "text": "[neutral] Go."})
+            token = (tmp_path / "data" / "state" / "hub-token").read_text().strip()
+            replies["ring"] = post_to_hub(url, "debug/ring", {"title": "Lab", "text": "[neutral] Go."}, token=token)
+            replies["lights"] = post_to_hub(url, "debug/lights", {"step": 1}, token=token)
+            replies["seen"] = post_to_hub(url, "phone/seen", {}, token=token)
         inner(s)
 
     rc = cmd_run(_args(tmp_path, cfg, max_ticks=3), sleep=sleep, clock=clock, sources=[], sink=sink,
                  llm=FakeLLM(default=REPLY))  # fmt: skip
     assert rc == 0
+    assert replies["refused"][0] == 403 and replies["refused"][1]["code"] == "auth_required"
     assert replies["ring"] == (200, {"ok": True, "fallback": NO_PHONE_CLIENT})
     assert replies["lights"][0] == 200 and replies["lights"][1]["action"]["level"] == 0.3
     assert replies["seen"] == (200, {"ok": True, "cleared": 0})

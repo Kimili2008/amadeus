@@ -49,6 +49,8 @@
 	<false/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Amadeus listens through the microphone so you can talk to your companion.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Your companion sees through the camera only while you have it switched on.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Amadeus reads today's events so your companion can mention them.</string>
 	<key>NSCalendarsUsageDescription</key>

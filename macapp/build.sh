@@ -39,6 +39,7 @@ printf 'APPL????' > "$C/PkgInfo"
 
 echo "==> resources"
 cp -R Resources/ui "$C/Resources/ui"
+find "$C/Resources/ui" -name "*.bak*" -type f -delete   # local backups stay out of the app
 # Focus shortcut (Do Not Disturb / Sleep), offered once on first launch. Only a signed file can be imported:
 #   shortcuts sign --mode anyone --input "Resources/Amadeus Focus.unsigned.shortcut" --output "Resources/Amadeus Focus.shortcut"
 if [ -f "Resources/Amadeus Focus.shortcut" ]; then
@@ -70,23 +71,13 @@ if [ -n "${AMADEUS_PRIVATE_ASSETS:-}" ]; then
 fi
 
 echo "==> icon"
-SRC="$C/Resources/ui/amadeus-logo.png"
-if [ ! -f "$SRC" ]; then
-  echo "   (no amadeus-logo.png; default macOS app icon, UI shows a text wordmark)"
-elif command -v iconutil >/dev/null && command -v sips >/dev/null; then
-  W=$(sips -g pixelWidth "$SRC" | awk '/pixelWidth/{print $2}')
-  H=$(sips -g pixelHeight "$SRC" | awk '/pixelHeight/{print $2}')
-  S=$(( W > H ? W : H ))
-  mkdir -p build/AppIcon.iconset
-  sips -p "$S" "$S" --padColor 120B05 "$SRC" --out build/obj/icon-square.png >/dev/null 2>&1
-  for sz in 16 32 128 256 512; do
-    sips -z $sz $sz build/obj/icon-square.png --out "build/AppIcon.iconset/icon_${sz}x${sz}.png" >/dev/null
-    d=$(( sz * 2 ))
-    sips -z $d $d build/obj/icon-square.png --out "build/AppIcon.iconset/icon_${sz}x${sz}@2x.png" >/dev/null
-  done
-  iconutil -c icns build/AppIcon.iconset -o "$C/Resources/AppIcon.icns" || echo "   (icon skipped)"
+# App icon (AMA-136): Resources/AppIcon.icns, built from the user's Astar logo with the macOS squircle
+# grid (source + generator: Resources/icon-src/, see scripts/make-appicon.sh). CFBundleIconFile=AppIcon.
+if [ -f "Resources/AppIcon.icns" ]; then
+  cp "Resources/AppIcon.icns" "$C/Resources/AppIcon.icns"
+  chmod 644 "$C/Resources/AppIcon.icns"
 else
-  echo "   (iconutil/sips missing, icon skipped)"
+  echo "   warning: Resources/AppIcon.icns missing; default macOS app icon"
 fi
 
 echo "==> codesign"

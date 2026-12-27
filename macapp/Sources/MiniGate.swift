@@ -3,7 +3,7 @@ import Foundation
 /// CALLFIX4: when the transparent mini phone may be shown. Pure (Foundation only) so build/callfix4-check can
 /// test it with a tiny main.
 ///
-/// The mini layout has a transparent page background. If the page switches to mini while OLV's login overlay
+/// The mini layout has a transparent page background. If the page switches to mini while the login overlay
 /// (amadeus-ui `#amd-login`, `body.amd-locked`) is up, the login form floats in a transparent window. So mini is
 /// allowed only when the companion page has finished loading AND the login is done. A mini request made earlier
 /// (lock running at launch, a call borrowing the window) is kept and carried out as soon as both hold.

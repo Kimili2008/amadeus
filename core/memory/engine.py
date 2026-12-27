@@ -1,11 +1,15 @@
 """MEM phase A: the memory flow in the core.
 
 Hub routes (127.0.0.1 only):
-    POST /memory/context  the OLV bridge, before each LLM call: {"text", "turn_id", "proactive"}
+    POST /memory/context  dialogue, before each LLM call: {"text", "turn_id", "proactive"}
                           -> {"text": "## Memory ... block", "note": "...", "command": kind|null}
                           An explicit remember / forget / recall in "text" is carried out here, once per turn_id;
                           "note" tells this turn's reply what happened (the persona's normal reply confirms it).
-    POST /memory/turn     the OLV bridge, after each turn: {"user", "reply", "proactive"} -> session transcript
+                          With "defer": true a command that may need an LLM call is not run: "deferred": true asks
+                          the caller to post it to /memory/command, so the reply never waits (LATFIX).
+    POST /memory/command  {"text", "turn_id"} -> runs it; {"outcome": saved | saved_part | known | not_saved | deleted |
+                          nothing_deleted | null}
+    POST /memory/turn     dialogue, after each turn: {"user", "reply", "proactive"} -> session transcript
     POST /memory/undo     {"id"} -> undo one undoable memory event (write / update / forget), once
     GET  /memory/status   {"files", "turns_pending", "last_pass", "summarized"}
 
@@ -34,7 +38,7 @@ from zoneinfo import ZoneInfo
 
 from core.actions import ActionAudit
 from core.clock import Clock
-from core.llm.base import ChatMessage, LLMClient
+from core.llm.base import ChatMessage, LLMClient, LLMError
 from core.memory.rules import (is_secret, is_sensitive_topic, match_command, prefilter, route, strip_greeting,
                                worth_recording)  # fmt: skip
 from core.memory.store import (DAY_FILE, NEAR_CAP, WRITABLE, MemoryFile, MemoryStore, StoreError, StoreFull,
@@ -43,6 +47,9 @@ from core.memory.store import (DAY_FILE, NEAR_CAP, WRITABLE, MemoryFile, MemoryS
 BLOCK_CHARS = 5000          # about 1,500 tokens for mixed English / Japanese / Chinese text
 MAX_MATCHED = 3
 RECENT_TURNS = 3
+RECAP_TURNS = 20            # AUTOFIX: recent conversation re-sent with the memory block (chat history may be empty)
+RECAP_HOURS = 4
+RECAP_CHARS = 2800
 MAX_LINE = 200
 MAX_PASS_CHANGES = 12
 PASS_TRANSCRIPT_CHARS = 12000
@@ -60,7 +67,13 @@ NO_WRITE_NOTE = (
     "anything in your notes. If the user shared a plan or a fact you may say you will keep it in mind; important "
     "things are picked up automatically a few minutes later."
 )
-WROTE_SUFFIX = " Only claim what is listed here."
+# LATFIX: the status of a turn whose possible memory command runs in the background (under STATUS_CHARS)
+DEFERRED_NOTE = (
+    "This message may ask to change the memory; that is checked in the background and the result is not known yet. "
+    "Answer the message normally. Do not say or imply that anything was saved, noted or deleted, or that it failed: "
+    "the user is told separately. If asked what you remember, answer from the notes above."
+)
+WROTE_SUFFIX =" Only claim what is listed here."
 STATUS_CHARS = 430          # the "### this turn" section stays under 450 chars
 JOURNAL_SIZE = 100
 PENDING_TTL_S = 600.0
@@ -79,7 +92,9 @@ Return ONE JSON object:
   {"kind": "none"}   anything else, including "don't forget to drink water" said about something else, or a general
         question about how memory works.
 You get the previous turns for context: a short reply after a question about what to forget names the thing to forget.
-Never invent ids. Keep a fact short, but never drop what the user asked to keep."""
+Never invent ids. Keep a fact short, but never drop what the user asked to keep. A fact about a person keeps who
+they are to the user (close friend, sister, flatmate, supervisor) together with the detail. When the message is only
+"remember this", take the fact from the previous turns."""
 
 
 class _Interp:
@@ -105,6 +120,7 @@ Keep only two kinds of things, both stated by the USER themself:
 - dated near-term plans or events (to plans.md, with "until").
 Rules:
 - Each line: English, third person about "the user", under 20 words, WITHOUT any [tag].
+- A fact about a person keeps their relationship to the user (close friend, sister, supervisor) in the same line.
 - Resolve relative dates ("Friday", "next week", "tomorrow") to an absolute date using the time shown before
   each USER line and the time zone stated at the top. "Friday" means the next Friday on or after that turn's date.
   Write the absolute date in the line, e.g. "The user plans to go grocery shopping on Friday 2026-12-11."
@@ -123,12 +139,31 @@ file: profile.md (who the user is: studies, routines, facts about them), prefere
   companion to behave), plans.md (a dated near-term plan or event), people/<slug>.md, courses/<slug>.md,
   projects/<slug>.md (slug: lowercase letters, digits, - or _).
 line: a concise English fact in the third person about "the user", under 20 words, WITHOUT any [tag].
-  Keep names, times and places; add nothing the user did not say.
+  Keep names, times and places, and who a person is to the user (close friend, sister, supervisor); add nothing the
+  user did not say. If the words are only "remember this", take the fact from the recent conversation given below.
 until: only for plans.md: the last local date the plan matters, else null. Resolve relative dates ("Friday",
   "tomorrow", "next week") from today's date below; "Friday" means the next Friday on or after today. Write the
   absolute date in the line too."""
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+RELATIVE_DATES_HINT = (
+    'Resolve relative words such as tomorrow, the day after tomorrow, this weekend, this week and next Monday using '
+    'the "Relative dates" line above and the dated plans; answer from the plans even if the plan is written with a '
+    "weekday or date instead of the relative word."
+)
+
+
+def relative_dates_line(today: date) -> str:
+    """One line mapping relative words onto concrete dates (Monday..Sunday weeks). Pure; computed fresh every turn."""
+
+    def fmt(d: date) -> str:
+        return f"{DAYS[d.weekday()]} {d.isoformat()}"
+
+    one, two = today + timedelta(days=1), today + timedelta(days=2)
+    rest = [today + timedelta(days=i) for i in range(3, 7 - today.weekday())]
+    out = f"Relative dates: today = {fmt(today)}; tomorrow = {fmt(one)}; the day after tomorrow = {fmt(two)}"
+    out += "; rest of this week: " + (", ".join(fmt(d) for d in rest) if rest else "none")
+    return out + f"; next Monday = {fmt(today + timedelta(days=7 - today.weekday()))}"
 PLANS = "plans.md"
 PLAN_LINES = 8
 PLAN_CHARS = 900
@@ -183,7 +218,8 @@ class MemoryFlow:
         self._lock = threading.Lock()
         self._busy = False
         self._handled: dict[str, dict[str, Any]] = {}   # turn_id -> command result (once per turn)
-        self._pending: datetime | None = None            # MEMFIX: the last command asked what to forget / found nothing
+        self._deferred: dict[str, None] = {}             # LATFIX: turn_ids whose command was left to /memory/command
+        self._pending: datetime | None = None         # MEMFIX: the last command asked what to forget / found nothing
         self._norm_logged = False                        # MEMFIX3: the normalization fallback is logged once
         self._publish: Callable[[str, dict], Any] | None = None   # MEMFIX3b: hub.publish once registered
         self._pub_logged = False
@@ -191,7 +227,9 @@ class MemoryFlow:
         self.tx_dir = self.store.root / ".transcripts"
         self.state_path = self.store.root / ".state.json"
         self._state = self._load_state()
-        self._fail: dict[str, Any] = {"n": 0, "next": None, "batch": None}
+        # the failure count survives a core restart (kept in .state.json), so a bad batch is skipped across restarts
+        sf = self._state["fail"]
+        self._fail: dict[str, Any] = {"n": int(sf.get("n") or 0), "next": None, "batch": sf.get("batch")}
         self._compact_tried: dict[str, int] = {}          # MEMFIX4: file -> size at the last attempt that left it big
 
     # --- state ------------------------------------------------------------------------------------
@@ -203,10 +241,11 @@ class MemoryFlow:
                 done = d.get("tx_done") if isinstance(d.get("tx_done"), dict) else {}
                 return {"pass_upto": d.get("pass_upto"), "summarized": list(d.get("summarized") or []),
                         "last_pass": d.get("last_pass"),
+                        "fail": d["fail"] if isinstance(d.get("fail"), dict) else {},
                         "tx_done": {str(k): int(v) for k, v in done.items() if isinstance(v, int)}}  # fmt: skip
         except (OSError, ValueError):
             pass
-        return {"pass_upto": None, "summarized": [], "last_pass": None, "tx_done": {}}
+        return {"pass_upto": None, "summarized": [], "last_pass": None, "fail": {}, "tx_done": {}}
 
     def _save_state(self) -> None:
         _atomic_write(self.state_path, json.dumps(self._state, ensure_ascii=False, indent=1))
@@ -295,6 +334,32 @@ class MemoryFlow:
         keep = set(self._tx_files())       # forget counts of files that no longer exist
         self._state["tx_done"] = {k: v for k, v in self._state["tx_done"].items() if k in keep}
 
+    def _recent_turns(self) -> list[dict[str, Any]]:
+        """The last RECAP_TURNS turns with a user line that are at most RECAP_HOURS old."""
+        now = self.clock.now()
+        out = []
+        for t in self._turns_since(None):
+            try:
+                age = (now - datetime.fromisoformat(str(t.get("ts")))).total_seconds()
+            except (TypeError, ValueError):
+                continue
+            if 0 <= age <= RECAP_HOURS * 3600 and str(t.get("user") or "").strip():
+                out.append(t)
+        return out[-RECAP_TURNS:]
+
+    def _recap(self) -> str:
+        """Recent conversation for a chat whose own history was reset: bounded, newest kept."""
+        lines = []
+        for t in self._recent_turns():
+            lt = self._turn_time(t.get("ts"))
+            user = " ".join(str(t.get("user")).split())[:200]
+            lines.append(f"- {lt:%H:%M} user: {user} | you: {_slim_reply(t.get('reply', ''), 100)}" if lt else f"- user: {user}")
+        while lines and sum(len(x) + 1 for x in lines) > RECAP_CHARS:
+            lines.pop(0)
+        if not lines:
+            return ""
+        return "### Recent conversation (earlier today; your chat history may not show it)\n" + "\n".join(lines)
+
     def _last_turn_at(self) -> datetime | None:
         turns = self._turns_since(None)
         if not turns:
@@ -311,24 +376,70 @@ class MemoryFlow:
         text = str(body.get("text") or "").strip()[:2000]
         turn_id = str(body.get("turn_id") or "")[:80]
         res: dict[str, Any] = {}
+        waiting = start = False   # LATFIX: a possible command left to POST /memory/command / the caller must post it
         if text and body.get("proactive") is not True:
             with self._lock:
                 res = (self._handled.get(turn_id) if turn_id else None) or {}
             if not res:
-                res = self.handle(text)
-                if res.get("kind") == "remember" and len(str(body.get("text") or "").strip()) > len(text):
-                    res = res | {"note": res.get("note", "") + " The message was too long: only its first 2000 "
-                                 "characters were read; anything after that was NOT saved. Say so."}  # fmt: skip
-                if turn_id and res:
+                waiting = body.get("defer") is True and self._slow_command(text)
+                if waiting:
                     with self._lock:
-                        self._handled[turn_id] = res
-                        while len(self._handled) > 50:
-                            self._handled.pop(next(iter(self._handled)))
+                        start = not turn_id or turn_id not in self._deferred   # once per turn
+                        if turn_id:
+                            self._deferred[turn_id] = None
+                            while len(self._deferred) > 50:
+                                self._deferred.pop(next(iter(self._deferred)))
+                else:
+                    res = self._run_command(body, text, turn_id)
         recent = " ".join(t.get("user", "") for t in self._turns_since(None)[-RECENT_TURNS:])
         note = res.get("note", "")
         user_turn = bool(text) and body.get("proactive") is not True   # proactive turns: no claim section
-        block = self.block(text + " " + recent, status=self._status_line(res) if user_turn else "", note=note)
-        return {"text": block, "note": note, "command": res.get("kind")}
+        status = DEFERRED_NOTE if waiting else self._status_line(res)
+        block = self.block(text + " " + recent, status=status if user_turn else "", note=note)
+        recap = self._recap() if text or body.get("proactive") is True else ""
+        if recap:
+            block = f"{block}\n\n{recap}" if block else recap
+        self._log(f"memory: block built ({len(block)} chars)" if block else "memory: block empty")
+        return {"text": block, "note": note, "command": res.get("kind"), "deferred": start}
+
+    def _run_command(self, body: dict[str, Any], text: str, turn_id: str) -> dict[str, Any]:
+        res = self.handle(text)
+        if res.get("kind") == "remember" and len(str(body.get("text") or "").strip()) > len(text):
+            res = res | {"partial": True, "note": res.get("note", "") + " The message was too long: only its first 2000 "
+                         "characters were read; anything after that was NOT saved. Say so."}  # fmt: skip
+        if turn_id and res:
+            with self._lock:
+                self._handled[turn_id] = res
+                while len(self._handled) > 50:
+                    self._handled.pop(next(iter(self._handled)))
+        return res
+
+    def _slow_command(self, text: str) -> bool:
+        """LATFIX: may handle() need an LLM call for this message? A clear recall does not: it stays in the turn."""
+        with self._lock:
+            at = self._pending
+        if at is not None and (self.clock.now() - at).total_seconds() <= PENDING_TTL_S:
+            return True
+        if not prefilter(text):
+            return False
+        cmd = match_command(text)
+        return not (cmd is not None and cmd.lead and cmd.kind == "recall")
+
+    def run_deferred(self, body: dict[str, Any]) -> dict[str, Any]:
+        """POST /memory/command (LATFIX): carry out the command a `defer` context call left. The reply is already under
+        way, so the result is data ("outcome"), not a note; None = there was no remember / forget."""
+        text = str(body.get("text") or "").strip()[:2000]
+        res = self._run_command(body, text, str(body.get("turn_id") or "")[:80]) if text else {}
+        outcome = None
+        if res.get("kind") == "remember":
+            if res.get("saved"):
+                outcome = "saved_part" if res.get("partial") else "saved"
+            else:
+                outcome = "known" if res.get("ok") and not res.get("partial") else "not_saved"
+        elif res.get("kind") == "forget":
+            outcome = "deleted" if res.get("removed") else "nothing_deleted"
+        self._log(f"memory: background command: {outcome or 'none'}")
+        return {"ok": True, "outcome": outcome}
 
     @staticmethod
     def _status_line(res: dict[str, Any]) -> str:
@@ -408,9 +519,8 @@ class MemoryFlow:
         user = (f"Memory lines:\n{numbered or '(none)'}\n\nPrevious turns:\n{convo or '(none)'}\n\n"
                 f"User's last message:\n{text}")  # fmt: skip
         try:
-            resp = self.llm.complete([ChatMessage("system", INTERPRET_PROMPT), ChatMessage("user", user)],
-                                     json_mode=True, max_tokens=_tokens_for(text), temperature=0.0)  # fmt: skip
-            data = _json(resp.text)
+            data = self._ask_json([ChatMessage("system", INTERPRET_PROMPT), ChatMessage("user", user)],
+                                  _tokens_for(text), _json)  # fmt: skip
         except Exception as exc:  # noqa: BLE001
             self._log(f"memory: interpretation call failed ({type(exc).__name__})")
             return None
@@ -475,7 +585,8 @@ class MemoryFlow:
         except (OSError, StoreError):
             return ""
         by = {f.path: f for f in files}
-        parts = [BLOCK_HEADER]
+        # Recomputed every turn from the configured zone; sits right after the header so truncation never cuts it.
+        parts = [BLOCK_HEADER + "\n" + relative_dates_line(self._today()) + "\n" + RELATIVE_DATES_HINT]
         for core_file in ("profile.md", "preferences.md"):
             f = by.get(core_file)
             if f and f.lines:
@@ -583,13 +694,17 @@ class MemoryFlow:
             lines = "\n".join(f"- {x}" for _, x in removed[:8])
             return {"ok": True, "removed": removed, "deleted": [x for _, x in removed], "note": "## Memory command\nThe user asked you to forget "
                     f"\"{arg[:80]}\". These notes were deleted:\n{lines}\nConfirm in one short line and say what you removed."}
+        # Recall never restricts the answer to literal hits: the full memory block is in the prompt every turn
+        # and the model decides what is relevant (dates like "tomorrow" never literally match a stored line).
         hits = self.store.search(arg)
+        head = ("## Memory command\nThe user asked what you remember about "
+                f"\"{arg[:80]}\". Answer from your whole memory above (including plans and dates such as "
+                "tomorrow or this week), in your own words, briefly. Say you have nothing recorded only if your "
+                "memory really has nothing about it.")
         if not hits:
-            return {"ok": True, "hits": [], "note": "## Memory command\nThe user asked what you remember about "
-                    f"\"{arg[:80]}\". Nothing is stored about it. Say so honestly in one short line."}
+            return {"ok": True, "hits": [], "note": head}
         lines = "\n".join(f"- ({f}) {x}" for f, x in hits[:10])
-        return {"ok": True, "hits": hits, "note": "## Memory command\nThe user asked what you remember about "
-                f"\"{arg[:80]}\". Answer from these notes only (in your own words, briefly):\n{lines}"}
+        return {"ok": True, "hits": hits, "note": head + f"\nPossibly relevant notes (hints only, not the full list):\n{lines}"}
 
     def _remember(self, arg: str) -> dict[str, Any]:
         """An explicit "remember": one note, or (MEMFIX4) several for a long request. The note for this turn says
@@ -657,7 +772,7 @@ class MemoryFlow:
                     "short line, which part was not.")  # fmt: skip
         else:
             msg += " Confirm in one short line that you will remember it."
-        return {"ok": True, "file": first, "saved": saved, "note": msg}
+        return {"ok": True, "file": first, "saved": saved, "partial": bool(not_saved or secret), "note": msg}
 
     def _normalize_fact(self, arg: str) -> list[tuple[str, str, date | None]] | None:
         """MEMFIX3: one small LLM call -> [(file, English third-person line, until or None)], several notes for a long
@@ -667,10 +782,12 @@ class MemoryFlow:
             return None
         today = self._today()
         user = f"Today: {DAYS[today.weekday()]} {today.isoformat()} ({_tz_name(self.tz)})\n\nThe user's words:\n{arg}"
+        recent = self._recent_turns()[-(HISTORY_TURNS + 2):]
+        if recent:
+            user += "\n\nRecent conversation (context only):\n" + "\n".join(f"USER: {str(t.get('user'))[:300]}" for t in recent)
         try:
-            resp = self.llm.complete([ChatMessage("system", NORMALIZE_PROMPT), ChatMessage("user", user)],
-                                     json_mode=True, max_tokens=_tokens_for(arg), temperature=0.0)  # fmt: skip
-            data = json.loads(re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", (resp.text or "").strip()))
+            data = self._ask_json([ChatMessage("system", NORMALIZE_PROMPT), ChatMessage("user", user)],
+                                  _tokens_for(arg), _strict_json)  # fmt: skip
         except Exception as exc:  # noqa: BLE001
             self._log_norm(f"call failed ({type(exc).__name__})")
             return None
@@ -695,6 +812,22 @@ class MemoryFlow:
             self._log_norm(why)
             return None
         return out
+
+    def _ask_json(self, msgs: list[ChatMessage], max_tokens: int, parse: Callable[[str], Any]) -> Any:
+        """CORE83MEMFIX: one small JSON call. A thinking model can spend a small budget before it writes the
+        answer (finish_reason "length", a cut-off object). Then ask once more with a larger budget instead of
+        falling back (a fallback stores "tomorrow" as a permanent profile line). Raises like llm.complete / parse."""
+        resp = self.llm.complete(msgs, json_mode=True, max_tokens=max_tokens, temperature=0.0)
+        why = "cut off" if getattr(resp, "finish_reason", None) == "length" else ""
+        if not why:
+            try:
+                return parse(resp.text)
+            except ValueError:
+                why = "unreadable"
+        self._log(f"memory: small call answer {why} (finish_reason={getattr(resp, 'finish_reason', None)}, "
+                  f"len={len(resp.text or '')}); retrying with {RETRY_TOKENS} tokens")  # fmt: skip
+        resp = self.llm.complete(msgs, json_mode=True, max_tokens=max(RETRY_TOKENS, max_tokens), temperature=0.0)
+        return parse(resp.text)
 
     def _log_norm(self, why: str) -> None:
         if not self._norm_logged:
@@ -791,20 +924,27 @@ class MemoryFlow:
         msgs = [ChatMessage("system", WRITE_PASS_PROMPT),
                 ChatMessage("user", f"{head}\n\nExisting memory:\n{existing or '(empty)'}\n\nConversation:\n{convo}")]
         last_ts = batch_turns[-1].get("ts")
-        batch = f"{name}#{end}"
+        batch = f"{name}#{end - len(batch_turns)}"   # keyed by the batch START: `end` grows as new turns arrive
         last_at = self._turn_time(turns[-1].get("ts"))
         turn_day = last_at.date() if last_at else today
         resp: Any = None
         try:
-            resp = self.llm.complete(msgs, json_mode=True, max_tokens=2000, temperature=0.0)
+            try:
+                resp = self.llm.complete(msgs, json_mode=True, max_tokens=2000, temperature=0.0)
+            except ValueError as exc:   # the provider body was not even JSON (json_mode / gateway quirk): ask without it
+                self._log(f"memory: write pass call undecodable ({type(exc).__name__}); retrying without json_mode")
+                resp = self.llm.complete(msgs, json_mode=False, max_tokens=2000, temperature=0.0)
             data = _json(resp.text)
         except Exception as exc:  # noqa: BLE001 - network / provider: back off, try again later
             self._log(f"memory: write pass failed ({self._fail_detail(exc, resp)})")
-            self._note_failure(batch, len(turns), parse=isinstance(exc, ValueError), mark=(name, end, last_ts))
+            # an unreadable or empty answer repeats for the same batch; a network error says nothing about the batch
+            bad = isinstance(exc, ValueError) or (isinstance(exc, LLMError) and ("empty" in str(exc) or "no choices" in str(exc)))
+            self._note_failure(batch, len(turns), parse=bad, mark=(name, end, last_ts))
             return []
         changes = data.get("changes") if isinstance(data, dict) else data if isinstance(data, list) else []
         applied = self.apply_changes(changes if isinstance(changes, list) else [], turn_day)
         self._fail = {"n": 0, "next": None, "batch": None}
+        self._state["fail"] = {}
         self._mark_done(name, end, last_ts)
         self._state["last_pass"] = self.clock.now().isoformat()
         self._save_state()
@@ -814,6 +954,8 @@ class MemoryFlow:
     def _fail_detail(self, exc: BaseException, resp: Any) -> str:
         text = getattr(resp, "text", None)
         d = f"{type(exc).__name__}, finish_reason={getattr(resp, 'finish_reason', None)}"
+        if isinstance(exc, (ValueError, LLMError)):   # parse errors carry no secrets; provider / network ones might
+            d += f", msg={str(exc)[:100]!r}"
         if isinstance(text, str):
             d += f", len={len(text)}, head={text[:120]!r}, tail={text[-120:]!r}"
         return d
@@ -824,14 +966,17 @@ class MemoryFlow:
             f["n"] = 0
         f["batch"] = batch
         f["n"] += 1
+        self._state["fail"] = {"batch": batch, "n": f["n"]}
         if parse and f["n"] >= 3:
             if mark is not None:
                 self._mark_done(*mark)
+            self._state["fail"] = {}
             self._save_state()
-            self._log(f"memory: skipped {n_turns} turns (unparseable after 3 tries)")
+            self._log(f"memory: skipped batch {batch} ({n_turns} turns, unusable model answer after 3 tries)")
             self._fail = {"n": 0, "next": None, "batch": None}
             return
         f["next"] = self.clock.now() + timedelta(seconds=BACKOFF_S[min(f["n"], len(BACKOFF_S)) - 1])
+        self._save_state()
 
     def _retry_in_s(self) -> int:
         nxt = self._fail["next"]
@@ -1137,7 +1282,9 @@ class MemoryFlow:
         pub = self._publish
         if pub is not None:
             try:
-                pub("memory", ev)
+                n = pub("memory", ev)
+                if op != "expire":  # CORE83MEMFIX: the log says whether any page (the toast) got it
+                    self._log(f"memory: event {op} sent to {n if isinstance(n, int) else '?'} SSE client(s)")
             except Exception as exc:  # noqa: BLE001 - a broken event channel must never break a write
                 if not self._pub_logged:
                     self._pub_logged = True
@@ -1173,6 +1320,7 @@ class MemoryFlow:
 
     def register(self, hub: Any) -> MemoryFlow:
         hub.on("memory/context", self.context)
+        hub.on("memory/command", self.run_deferred)
         hub.on("memory/turn", self.turn)
         hub.on("memory/undo", self.undo)
         hub.on_get("memory/status", self.status)
@@ -1193,6 +1341,14 @@ def _until(line: str) -> date | None:
         return date.fromisoformat(u.group(1)) if u else None
     except ValueError:
         return None
+
+
+RETRY_TOKENS = 2000   # CORE83MEMFIX: the second try of a cut-off small JSON call
+
+
+def _strict_json(text: str) -> Any:
+    """The whole answer as JSON (code fences allowed). ValueError when it is not."""
+    return json.loads(re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", (text or "").strip()))
 
 
 def _tokens_for(text: str) -> int:

@@ -158,10 +158,7 @@ def test_cors_allowlist(hub):
     s = SSE(hub, headers={"Origin": "http://evil.example"})
     assert s.resp.status == 403
     s.close()
-    code, _, resp = request(hub, "GET", "/state", headers={"Origin": "http://localhost:12393"})
-    assert code == 200 and resp.getheader("Access-Control-Allow-Origin") == "http://localhost:12393"
-    code, _, resp = request(hub, "OPTIONS", "/phone/answer", headers={"Origin": "http://127.0.0.1:12393"})
-    assert code == 204 and "POST" in resp.getheader("Access-Control-Allow-Methods")
+    assert request(hub, "GET", "/state", headers={"Origin": "http://localhost:12393"})[0] == 403
     assert request(hub, "OPTIONS", "/phone/answer", headers={"Origin": "null"})[0] == 403
 
 

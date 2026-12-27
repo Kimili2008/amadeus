@@ -1,4 +1,4 @@
-"""Feature #11, lights out: late at night, nudge Kimi to bed (at most 3 times per night).
+"""Feature #11, lights out: late at night, nudge the user to bed (at most 3 times per night).
 
 LightsOutPolicy is an event source ticked by the Runtime. It decides *when* a nudge is
 due; the Gatekeeper owns *how many* (LightsOutLedger, persisted, max 3 per night,
@@ -10,7 +10,7 @@ blocked by manual DND).
 * Activity signal (`require_active`): the IdleSource's `away` flag (HIDIdleTime above
   `sources.idle.threshold_s`). It is the simplest reliable signal: the front-app source
   only reports changes after a dwell, so silence there does not mean "away". Without an
-  IdleSource (not macOS, or disabled) Kimi is assumed active.
+  IdleSource (not macOS, or disabled) the user is assumed active.
 * Nudge 1 and 2: a SYSTEM event (source "lights_out", payload {nudge, of, night,
   local_time}) goes through the normal pipeline so the LLM writes a short line; after the
   batch, `after_batch` dispatches dim(levels[N-1]) whether she spoke or chose silence
@@ -60,7 +60,9 @@ class LightsOutPolicy:
         tz: ZoneInfo,
         *,
         is_active: Callable[[], bool] | None = None,
+        allowed: Callable[[], bool] | None = None,
     ) -> None:
+        self.allowed = allowed or (lambda: True)   # may the active plugin nudge? (core/plugins)
         self.config = config
         self.gatekeeper = gatekeeper
         self.dispatcher = dispatcher
@@ -83,7 +85,7 @@ class LightsOutPolicy:
         if ledger.clear_due(now):
             ledger.mark_cleared()
             self.dispatcher.policy("clear_overlay")
-        if not self.config.enabled:
+        if not self.config.enabled or not self.allowed():
             return []
         local = now.astimezone(self.tz)
         if not self.config.contains(local.time()):
@@ -178,13 +180,13 @@ class LightsOutPolicy:
         hub.on("lights/snooze", self.snooze)
 
 
-# --- speech intents (integrations/olv/intent.py) ---------------------------------------
+# --- speech intents ---------------------------------------
 
 SPEECH_ALLOWED = frozenset({"window_self", "dismiss_window", "window_restore", "clear_overlay", "dim"})
 
 
 def speech_action_route(dispatcher: ActionDispatcher) -> Callable[[dict[str, Any]], tuple[int, dict[str, Any]]]:
-    """POST /intent/action {type, ...}: one whitelisted action from Kimi's own words,
+    """POST /intent/action {type, ...}: one whitelisted action from the user's own words,
     validated and audited with source "speech"."""
 
     def handle(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:

@@ -28,7 +28,7 @@ System Settings > General > Login Items.
    - Chess quits. Opening it again: it quits again within about 2 s.
    - `curl -m 5 https://example.com` fails.
    - Safari cannot load example.com.
-   - `https://canvas.ox.ac.uk` still loads.
+   - `https://canvas.university` still loads.
    - `./build/amadeus-lockhelper status` shows `"state":"locked"` and `remaining_seconds`.
    - `grep -A3 "BEGIN AMADEUS" /etc/hosts` shows the section.
 

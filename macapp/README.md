@@ -3,11 +3,10 @@
 A small native macOS app (Swift + AppKit + WKWebView, no Xcode project) that turns the Amadeus
 companion into a desktop pet:
 
-- a transparent, click-through window that hosts the companion web UI (`http://localhost:12393`);
-- a menu-bar menu and a settings window (local HTML pages in `Resources/ui/`, styled as an amber LCD);
+- a transparent, click-through window that hosts the companion web UI (`http://127.0.0.1:12394/ui/`);
+- a native menu-bar menu, and a settings window (local HTML page in `Resources/ui/`, styled as an amber LCD);
 - a first-launch permissions screen (microphone, accessibility, calendars);
-- a supervisor that attaches to the backend services (companion :12393, core :12394, hands :12396)
-  or starts them through the launcher script if they are not running;
+- a supervisor that attaches to the core on port 12394 or starts it when needed;
 - global hotkeys, a screen dimmer, and a small client for the core hub;
 - incoming "phone calls": when the companion is away (hidden, mini mode, screen locked) its idle line
   rings as a call instead of playing out loud;

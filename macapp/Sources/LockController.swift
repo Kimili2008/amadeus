@@ -3,7 +3,7 @@ import AppKit
 /// LOCK1: the study lock in the app (phase 1: study only; sleep is phase 3).
 ///
 ///   core  "I want to study" -> SSE lock_card            (core/lock.py decides card vs. plain study mode)
-///   app   big window opens on the card (OLV page: amadeus-ui/phone/amadeus-lock-app.js, window.__amdLockUi)
+///   app   big window opens on the card (companion UI, window.__amdLockUi)
 ///         OK key / click             -> start at once
 ///         SSE lock_voice_confirm     -> 5 s countdown on the card, then start; CANCEL / "cancel" stops it
 ///         CANCEL / "no" / window hidden / 60 s -> declined: the core enters study mode without a lock
@@ -30,7 +30,7 @@ final class LockController {
     static let studyLength: TimeInterval = 2 * 60 * 60
     static let lateRingWindow: TimeInterval = 30 * 60
     static let hubBase = "http://127.0.0.1:12394"
-    static let allowed = ["PHONE", "FACETIME", "OXFORD", "CANVAS", "AMADEUS"]
+    static let allowed = ["PHONE", "FACETIME", "UNIVERSITY", "CANVAS", "AMADEUS"]
 
     struct Running { var kind: String; var start: Date; var end: Date; var blocked: Int }
 
@@ -226,7 +226,7 @@ final class LockController {
 
     // MARK: the card
 
-    /// SSE lock_card from the core (Kimi asked to study, or Kurisu proposed and PROPOSE LOCKS is on).
+    /// SSE lock_card from the core (the user asked to study, or Kurisu proposed and PROPOSE LOCKS is on).
     func openCard(reason: String, show: String? = nil) {
         if phase == .locked || show == "locked" {
             if running != nil { showLocked(mini: false) }
@@ -571,7 +571,7 @@ final class LockController {
     private func post(_ route: String, _ body: [String: Any], done: ((Bool) -> Void)? = nil) {
         guard let url = URL(string: "\(Self.hubBase)/\(route)"),
               let data = try? JSONSerialization.data(withJSONObject: body) else { done?(false); return }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        var req = CoreHub.request(url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = data

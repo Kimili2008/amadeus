@@ -18,13 +18,9 @@ from core.lock import CALL_NOTE, CONFIRM_LINE, FAILED_LINE, NO_LOCK_LINE, LockFl
 from core.shortcuts import ShortcutResult
 from core.study import StudyMode
 
-OLV_DIR = REPO_ROOT / "integrations" / "olv"
-if str(OLV_DIR) not in sys.path:
-    sys.path.insert(0, str(OLV_DIR))
 
-import intent  # noqa: E402
-import llm_actions  # noqa: E402
-import lock_context  # noqa: E402
+
+from core.dialogue import speech_intents as intent
 
 K = intent._k
 
@@ -150,7 +146,7 @@ def test_voice_confirm_starts_countdown_and_says_end_time(tmp_path, log, clock):
     out = flow.voice({"answer": "confirm"})
     assert out["handled"] and out["ends_at"] == "14:00"  # 12:00 + 5 s + 2 h, London
     assert sent[-1] == {"type": "lock_voice_confirm", "seconds": 5, "ends_at": "14:00"}
-    assert said == [CONFIRM_LINE.format(hhmm="14:00")] and "||EN||" in said[0] and "14:00" in said[0]
+    assert said == [CONFIRM_LINE.format(hhmm="14:00")] and "||EN||" not in said[0] and "14:00" in said[0]
     assert flow.phase() == "countdown"
     assert flow.voice({"answer": "confirm"})["handled"] is True and len(said) == 1  # no second line
     assert study.mode == "off"  # nothing starts in the core: the app starts the lock after 5 s
@@ -284,11 +280,10 @@ def test_hub_routes_end_to_end(tmp_path, log, clock):
 
 
 @pytest.mark.parametrize("line", [CONFIRM_LINE.format(hhmm="14:00"), NO_LOCK_LINE, FAILED_LINE.format(code="x")])
-def test_fixed_lines_follow_persona(line):
-    jp, en = line.split(" ||EN|| ")
-    assert re.match(r"^\[(neutral|sad)\] ", jp)
-    assert re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", jp) and en.isascii()
-    for name in ("okabe", "rintaro", "christina", "kimi", "zihe"):
+def test_fixed_lines_are_neutral(line):
+    """The core's own lines: one plain English line. A plugin brings its own (core/lines.py)."""
+    assert re.match(r"^\[neutral\] ", line) and line.isascii() and "||" not in line
+    for name in ("okabe", "rintaro", "christina", "kurisu", "amadeus", "the user"):
         assert name not in line.lower()
 
 
@@ -320,7 +315,7 @@ def test_send_lock_reply_never_raises():
     assert intent.send_lock_reply("confirm", poster=lambda u, b, t: {"handled": True}) is True
 
 
-# --- OLV bridge glue -------------------------------------------------------------------------
+# --- bridge glue -------------------------------------------------------------------------
 
 
 class _Text:
@@ -341,62 +336,11 @@ def _run(agen):
     return asyncio.run(collect())
 
 
-def test_bridge_skips_llm_when_card_used_the_answer(monkeypatch):
-    calls = []
-
-    async def chat(inp):
-        calls.append(inp)
-        yield "reply"
-
-    monkeypatch.setattr(lock_context, "offer_reply", lambda text, **kw: True)
-    sent = []
-    wrapped = llm_actions.wrap_chat(chat, send=sent.append, runner=lambda fn: fn())
-    assert _run(wrapped(_Input("yes"))) == [] and calls == [] and sent == []
 
 
-def test_bridge_runs_llm_when_no_card(monkeypatch):
-    async def chat(inp):
-        yield "reply"
-
-    monkeypatch.setattr(lock_context, "offer_reply", lambda text, **kw: False)
-    wrapped = llm_actions.wrap_chat(chat, send=lambda a: None, runner=lambda fn: fn())
-    assert _run(wrapped(_Input("yes"))) == ["reply"]
 
 
-def test_bridge_never_offers_proactive_or_unclear_turns(monkeypatch):
-    offered = []
-    monkeypatch.setattr(lock_context, "offer_reply", lambda text, **kw: offered.append(text) or True)
-
-    async def chat(inp):
-        yield "reply"
-
-    wrapped = llm_actions.wrap_chat(chat, send=lambda a: None, runner=lambda fn: fn())
-    assert _run(wrapped(_Input("yes", proactive=True))) == ["reply"]
-    assert _run(wrapped(_Input("tell me about locks"))) == ["reply"]
-    assert offered == []
 
 
-def test_lock_context_cache_and_proactive():
-    calls = []
-    t = [0.0]
-
-    def post(url, body, timeout):
-        calls.append(body)
-        return {"text": "BLOCK" + ("+NOTE" if body["proactive"] else "")}
-
-    c = lock_context.LockContext(post=post, now=lambda: t[0])
-    assert c.text() == "BLOCK" and c.text() == "BLOCK" and len(calls) == 1  # cached
-    assert c.text(proactive=True) == "BLOCK+NOTE" and len(calls) == 2  # never cached
-    assert c.text() == "BLOCK" and len(calls) == 2
-    t[0] = 10
-    c.text()
-    assert len(calls) == 3
-    assert lock_context.augment_system("SYS", cache=c) == "SYS\n\nBLOCK"
 
 
-def test_lock_context_failure_is_quiet():
-    def post(url, body, timeout):
-        raise OSError("down")
-
-    c = lock_context.LockContext(post=post, now=lambda: 0.0)
-    assert c.text() == "" and lock_context.augment_system("SYS", cache=c) == "SYS"

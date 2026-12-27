@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Widget</title>
+<!-- The frame a widget of an answer runs in (widgets.js puts it on the page, core/hub.py sends it with WIDGET_CSP): no origin,
+     no network. The page sends { code, libs, css, font, faces, theme } once per load; the frame answers { w: 'ready' | 'error' | 'size' | 'used' }. -->
+<style>
+:root{--paper:#F6F4EF;--ink:#2B2925;--accent:#C2593F;--muted:#6E6860;--line:#E3DED4}
+*{box-sizing:border-box}
+html{overflow:hidden}
+html.tall{overflow-y:auto}
+body{margin:0;padding:2px;display:flow-root;overflow-x:auto;background:transparent;color:var(--ink);font:14px/1.5 "IBM Plex Sans","Plex UI",-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased;scrollbar-width:thin}
+svg,canvas{max-width:100%}
+svg text{font-family:inherit}
+p{margin:0 0 8px}
+button{font:inherit;font-size:13px;line-height:20px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:6px;padding:4px 12px;cursor:pointer;transition:border-color .09s linear}
+button:hover:not(:disabled),button:focus-visible{border-color:var(--ink);outline:none}
+button:disabled{color:var(--muted);opacity:.5;cursor:default}
+input,select{font:inherit;font-size:13px;color:var(--ink)}
+input:not([type=range],[type=checkbox],[type=radio]),select{background:transparent;border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+input:is([type=checkbox],[type=radio]){accent-color:var(--accent)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:140px;height:18px;margin:0;background:transparent;cursor:pointer;vertical-align:middle}
+input[type=range]::-webkit-slider-runnable-track{height:2px;border-radius:1px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-6px;border-radius:50%;background:var(--ink)}
+input[type=range]:focus-visible{outline:1px solid var(--ink);outline-offset:2px;border-radius:6px}
+label{color:var(--muted);font-size:13px}
+code,pre{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{border:1px solid var(--line);padding:4px 9px;text-align:left}
+th{font-weight:600}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:8px 0}
+.cell{display:inline-flex;align-items:center;justify-content:center;min-width:38px;min-height:36px;padding:3px 8px;text-align:center;line-height:1.35;border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.cell.on{border-color:var(--accent);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.jxgbox{width:100%;height:340px;background:transparent;border:0;border-radius:0}
+</style>
+</head>
+<body>
+<script>
+(() => {
+  'use strict';
+  const up = window.parent, MAX = 560;
+  const say = m => up.postMessage(m, '*');
+  // the app's message bridge exists in every frame of its web view; the app checks the origin, and widgets do not see it at all
+  try { Object.defineProperty(window, 'webkit', { value: undefined }); } catch (_) { /* not in the app */ }
+  let dead = false, sent = -1;
+  const fail = why => { if (!dead) { dead = true; say({ w: 'error', why: String(why).slice(0, 300) }); } };
+  window.addEventListener('error', e => { if (!/^ResizeObserver loop/.test(e.message || '')) fail(e.message); });
+  window.addEventListener('unhandledrejection', e => fail((e.reason && e.reason.message) || e.reason));
+  for (const t of ['pointerdown', 'wheel']) window.addEventListener(t, () => say({ w: 'used' }), { passive: true });
+  const height = () => Math.ceil(document.body.getBoundingClientRect().height);
+  const size = () => { const h = height(); if (h === sent) return; sent = h; document.documentElement.classList.toggle('tall', h > MAX); say({ w: 'size', h }); };
+  const run = text => { const s = document.createElement('script'); s.textContent = text; document.head.appendChild(s); s.remove(); };
+
+  // libraries that bring their own colours start with those of the page; what a widget sets itself still wins
+  const DRESS = {
+    JXG(J, c) {
+      const ink = ['#000000', '#0072b2', '#0000ff', '#333333', '#565656', 'black'], line = ['#c0c0c0', '#bbbbbb', '#aaaaaa', '#eeeeee'], seen = new Set();
+      const own = v => (ink.includes(v) ? c.ink : v === '#d55e00' ? c.accent : v === '#ffffff' ? c.paper : line.includes(v) ? c.line : c.muted);
+      (function walk(o) {
+        if (seen.has(o)) return;
+        seen.add(o);
+        for (const k in o) {
+          const v = o[k];
+          if (typeof v === 'string' && /color$/i.test(k) && /^(?:#|black$)/.test(v)) o[k] = own(v.toLowerCase());
+          else if (v && Object.getPrototypeOf(v) === Object.prototype) walk(v);
+        }
+      })(J.Options);
+      Object.assign(J.Options.board, { showCopyright: false, showNavigation: false });
+      J.Options.jc.compile = false;   // the policy forbids eval: without this every function graph, even of a real function, is empty
+      J.Options.text.cssDefaultStyle = J.Options.text.highlightCssDefaultStyle = 'font-family: inherit;';
+    },
+    Matter({ Body, Constraint, Render }, c) {
+      const body = Body.create, link = Constraint.create, view = Render.create;
+      Body.create = o => {
+        const b = body(o), r = (o && o.render) || {};
+        if (!r.fillStyle) b.render.fillStyle = b.isStatic ? c.line : c.paper;
+        if (!r.strokeStyle) b.render.strokeStyle = b.isStatic ? c.line : c.ink;
+        if (!r.fillStyle && r.lineWidth === undefined) b.render.lineWidth = 1.5;
+        return b;
+      };
+      Constraint.create = o => { o.render = { strokeStyle: c.muted, ...o.render }; return link(o); };
+      Render.create = o => view({ ...o, options: { wireframes: false, background: 'transparent', pixelRatio: window.devicePixelRatio || 1, ...(o && o.options) } });
+    },
+    Plotly(P, c) {
+      const none = 'rgba(0,0,0,0)', axis = { gridcolor: c.line, linecolor: c.line, zerolinecolor: c.muted, automargin: true };
+      const deep = { gridcolor: c.line, linecolor: c.line, zerolinecolor: c.muted, showbackground: false };
+      const bar = { thickness: 10, outlinewidth: 0 }, scale = { colorscale: [[0, c.line], [0.5, c.accent], [1, c.ink]], colorbar: bar };
+      const template = {
+        layout: {
+          paper_bgcolor: none, plot_bgcolor: none, colorway: [c.ink, c.accent, c.muted], margin: { l: 44, r: 16, t: 32, b: 40 },
+          font: { family: getComputedStyle(document.body).fontFamily, size: 12, color: c.ink }, xaxis: axis, yaxis: axis,
+          scene: { aspectmode: 'cube', camera: { eye: { x: 1.5, y: 1.5, z: 1.1 } }, xaxis: deep, yaxis: deep, zaxis: deep },
+        },
+        data: Object.fromEntries(['surface', 'contour', 'heatmap', 'histogram2d', 'histogram2dcontour'].map(k => [k, [scale]])),
+      };
+      // a title given as plain text, as before version 3, is dropped without a word: it is put where it belongs now
+      const titles = o => {
+        for (const k in o) {
+          const v = o[k];
+          if (/(?:^|\.)title$/.test(k) && typeof v === 'string') o[k] = { text: v };
+          else if (v && Object.getPrototypeOf(v) === Object.prototype) titles(v);
+        }
+        return o;
+      };
+      const look = l => ({ ...titles(l), template: l && l.template && typeof l.template === 'object' ? l.template : template });
+      for (const name of ['newPlot', 'react']) {
+        const draw = P[name];
+        P[name] = (el, data, layout, config) => {
+          const all = data && !Array.isArray(data) ? data : { data, layout, config };
+          (all.data || []).forEach(titles);
+          return draw(el, { ...all, layout: look(all.layout), config: { displaylogo: false, responsive: true, ...all.config } });
+        };
+      }
+      const relayout = P.relayout, update = P.update;
+      P.relayout = (el, a, v) => (typeof a === 'string' ? relayout(el, titles({ [a]: v })) : relayout(el, titles(a)));
+      P.update = (el, data, layout, ...rest) => update(el, titles(data), titles(layout), ...rest);
+    },
+  };
+
+  // the code arrives after the page has loaded: a widget that waits for that is called at once
+  const LOADED = /^(?:DOMContentLoaded|load)$/;
+  for (const o of [window, document]) {
+    const add = o.addEventListener.bind(o);
+    o.addEventListener = (type, fn, ...rest) => (LOADED.test(type) && typeof fn === 'function' ? void setTimeout(() => fn.call(o, new Event(type)), 0) : add(type, fn, ...rest));
+  }
+
+  let begun = false;
+  window.addEventListener('message', e => {
+    if (e.source !== up || begun || !e.data || typeof e.data.code !== 'string') return;
+    begun = true;
+    const { code, libs, css, font, theme } = e.data, root = document.documentElement;
+    if (e.data.lang) root.lang = e.data.lang;
+    for (const k in theme) root.style.setProperty('--' + k, theme[k]);
+    window.THEME = Object.freeze({ ...theme });
+    if (font) { try { document.fonts.add(new FontFace('Plex UI', font, { weight: '100 700' })); } catch (_) { /* the system font */ } }
+    for (const f of e.data.faces || []) { try { document.fonts.add(new FontFace(f.family, f.data, { style: f.style, weight: f.weight })); } catch (_) { /* the next font of its list */ } }
+    for (const text of css || []) { const s = document.createElement('style'); s.textContent = text; document.head.prepend(s); }   // before the rules above, which win
+    for (const l of libs) run(l);
+    for (const k in DRESS) if (window[k]) DRESS[k](window[k], window.THEME);
+    if (dead) return;
+    // a fragment made this way runs its scripts in order as it is put in; <script src> has nowhere to load from
+    const part = document.createRange().createContextualFragment(code);
+    for (const s of part.querySelectorAll('script[src],link,base,meta')) s.remove();
+    document.body.appendChild(part);
+    if (typeof window.onload === 'function') setTimeout(() => window.onload(new Event('load')), 0);
+    new ResizeObserver(size).observe(document.body);
+    setTimeout(() => { if (!dead) { size(); say({ w: 'ready' }); } }, 60);
+    setTimeout(() => { if (height() < 12) fail('nothing was drawn'); }, 1500);
+  });
+  say({ w: 'hello' });
+})();
+</script>
+</body>
+</html>

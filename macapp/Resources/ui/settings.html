@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Amadeus — settings</title>
-<link rel="stylesheet" href="b.css">
-<style>
+<link rel="stylesheet" href="b.css" data-look="retro" media="not all">
+<link rel="stylesheet" href="settings-plain.css" data-look="plain">
+<style data-look="retro" media="not all">
   body.settings { width: 1100px; height: 800px; }
   html.inapp body.settings { width: 900px; height: 640px; }
   .shell.win { width: 900px; height: 640px; }
@@ -87,6 +88,14 @@
   .kv span { display: inline-block; width: 120px; color: var(--lcd-dim); text-shadow: none; }
 </style>
 <script src="bridge.js"></script>
+<script>
+/* Two looks, one page: "retro" while a plugin interface is in use, else "plain". The app decides (?look=, amadeusLook). */
+window.AM_setLook = function (look) {
+  document.documentElement.dataset.look = look;
+  for (const el of document.querySelectorAll("link[data-look], style[data-look]")) el.media = el.dataset.look === look ? "all" : "not all";
+};
+AM_setLook(AM.param("look") === "retro" ? "retro" : "plain");
+</script>
 </head>
 <body class="settings" data-page="settings">
 <div class="backdrop">
@@ -144,10 +153,17 @@
   let row = parseInt(AM.param("row") || "0", 10) || 0;   // selected row in the pane
   let sizePart = 0;       // which of the 3 SIZE bindings is targeted
 
+  const plain = () => document.documentElement.dataset.look !== "retro";
+
   function fmtIdle(s) { return s >= 3600 && s % 3600 === 0 ? (s / 3600) + "h" : s >= 60 ? (s % 60 === 0 ? (s / 60) + "m" : Math.floor(s / 60) + "m" + (s % 60) + "s") : s + "s"; }
 
   /* ---------------- left menu ---------------- */
   function renderMenu(s) {
+    if (plain()) {
+      $("#menu").innerHTML = SECTIONS.map((x) => `<li data-sec="${x.n}" class="${x.n === section ? "sel" : ""}">${cap(x.name)}</li>`).join("");
+      $("#menu").classList.toggle("blur", focus === "pane");
+      return;
+    }
     const up = AM.unitsUp(s), n = (s.services || []).length;
     const cals = ((s.calendar || {}).calendars || []).filter((c) => c.on).length;
     const right = {
@@ -194,9 +210,6 @@
       if (u.note) h += `<tr class="errrow"><td colspan="8"><div class="note" style="padding:2px 0 6px">${E(u.note)}</div></td></tr>`;
     });
     h += `</table>`;
-    const L = s.launcher || {};
-    h += `<p class="note">LAUNCHER <b>${E(L.script || "start-all.sh")}</b> · ${L.running ? "running, pid " + L.pid + " (process group, SIGTERM on quit)" : "not running"}<br>` +
-      `HANDS is started with <b>open -a Hammerspoon</b> and is never killed by the app. Logs: ${E(s.logDir)}/start-all.log</p>`;
     return h;
   }
 
@@ -236,13 +249,11 @@
       `<input class="lcdr" id="idleRange" type="range" min="0" max="${IDLE_STEPS.length - 1}" step="1" value="${Math.max(0, IDLE_STEPS.indexOf(IDLE_STEPS.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a)))}"></span>` +
       `<span class="clr d">5 s … 1 h</span></div>`;
     const tog = (act, lbl, sub, on, extra) => `<div class="hk row" data-act="${act}"><span class="lbl">${lbl}<small>${sub}</small></span><span class="box ${on ? "on" : "off"}" data-btn="${act}">${on ? "ON" : "OFF"}</span><span class="clr">${extra || ""}</span></div>`;
-    h += tog("proactive", "PROACTIVE TALK", "OLV ‘speak when idle’", s.proactive, "OLV setting");
+    h += tog("proactive", "PROACTIVE TALK", "Speak when idle", s.proactive, "Core setting");
     h += tog("onTop", "ALWAYS ON TOP", "float above other windows", s.onTop);
     h += tog("startClickThrough", "START CLICK-THROUGH", "clicks pass through at launch", s.startClickThrough);
     const L = s.launchAtLogin || {};
     h += tog("launchAtLogin", "LAUNCH AT LOGIN", "SMAppService.mainApp", L.on, E(L.status || ""));
-    h += `<p class="note">The interval is OLV's own frontend setting (localStorage <b>proactiveSpeakSettings.idleSecondsToSpeak</b>, OLV default 5 s). ` +
-      `The app writes it before OLV's page starts, so a change applies at the next companion reload (Developer ▸ RELOAD).</p>`;
     h += secCalls(s, tog);
     h += secLocks(s, tog);
     return h;
@@ -335,7 +346,7 @@
   function secDeveloper(s) {
     let h = head(5, "For debugging the companion window.");
     h += `<div class="hk row" data-act="devMode"><span class="lbl">DEV MODE<small>titled window, dev rows</small></span><span class="box ${s.devMode ? "on" : "off"}" data-btn="devMode">${s.devMode ? "ON" : "OFF"}</span></div>`;
-    h += `<div class="hk row" data-act="reload"><span class="lbl">RELOAD<small>reload http://localhost:12393</small></span><span class="box" data-btn="reload">RELOAD</span></div>`;
+    h += `<div class="hk row" data-act="reload"><span class="lbl">RELOAD<small>reload http://127.0.0.1:12394/ui/</small></span><span class="box" data-btn="reload">RELOAD</span></div>`;
     h += `<div class="hk row" data-act="revealLogs"><span class="lbl">LOG FOLDER<small>${E(s.logDir)}</small></span><span class="box" data-btn="revealLogs">REVEAL</span></div>`;
     h += `<div class="hk row" data-act="exportDiagnostics"><span class="lbl">DIAGNOSTICS<small>logs + versions, keys removed</small></span><span class="box" data-btn="exportDiagnostics">EXPORT</span></div>`;  // BETA-PACK
     h += `<div class="hk row" data-act="permissions"><span class="lbl">PERMISSIONS<small>first-launch screen</small></span><span class="box" data-btn="permissions">OPEN</span></div>`;
@@ -350,32 +361,157 @@
       `<div><span>VERSION</span>${E(s.version)}</div>` +
       `<div><span>BUILD</span>${E(s.build)}</div>` +
       `<div><span>BUNDLE</span>${E(s.bundleId)}</div>` +
-      `<div><span>COMPANION</span>http://localhost:12393</div>` +
-      `<div><span>CORE / HANDS</span>:12394 · :12396</div>` +
+      `<div><span>COMPANION</span>http://127.0.0.1:12394/ui/</div>` +
+      `<div><span>CORE</span>:12394</div>` +
       `<div><span>LOGS</span>${E(s.logDir)}</div>` +
       `<div><span>SETTINGS</span>UserDefaults · com.kimi.amadeus</div>` +
       `</div></div><p class="note" style="margin-top:12px">Fonts: DotGothic16, DSEG7/14, B612 Mono, IBM Plex Mono (SIL OFL).</p>`;
     return h;
   }
 
+  /* ---------------- the same sections in the plain look ---------------- */
+  // Same rows, data-act and data-btn as above, so the actions and the keys below serve both looks.
+  function cap(t) { t = String(t || ""); return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(); }
+  function first(t) { t = String(t || ""); return t.charAt(0).toUpperCase() + t.slice(1); }
+  const pBtn = (act, text, cls) => `<button type="button" class="btn ${cls || ""}" data-btn="${E(act)}">${text}</button>`;
+  const pTg = (act, name, on, off) => `<button type="button" class="tg" role="switch" aria-label="${E(name)}" aria-checked="${!!on}" ${off ? "disabled" : `data-btn="${E(act)}"`}><i></i></button>`;
+  const pRow = (act, name, value, opt) => { const o = opt || {}; return `<div class="r row" data-act="${E(act)}"${o.lr ? ` data-lr="${o.lr}"` : ""}><span class="lbl">${name}${o.sub ? `<small>${o.sub}</small>` : ""}</span><span class="v">${value}</span></div>`; };
+  const pTog = (act, name, on, opt) => pRow(act, name, (opt && opt.info ? `<span>${opt.info}</span>` : "") + pTg(act, name, on), opt);
+  const pInfo = (name, value) => `<div class="r"><span class="lbl">${name}</span><span class="v"><span class="cutoff sel-ok">${value}</span></span></div>`;
+  const pHead = (i) => `<h2>${cap(SECTIONS[i - 1].name)}</h2>`;
+  function pTime(s) {
+    if (s >= 3600 && s % 3600 === 0) return s / 3600 + " h";
+    return [s >= 60 ? Math.floor(s / 60) + " min" : "", s % 60 ? s % 60 + " s" : ""].filter(Boolean).join(" ");
+  }
+
+  function plainServices(s) {
+    const WORD = { running: "Running", attached: "Running (attached)", starting: "Starting", restarting: "Restarting", hung: "Not responding", error: "Error" };
+    let h = pHead(1);
+    (s.services || []).forEach((u, i) => {
+      const up = u.state === "running" || u.state === "attached", name = cap(u.name);
+      if (i) h += `<h3>${E(name)}</h3>`;
+      h += pRow("restart:" + u.id, i ? "Status" : E(name), `<i class="dot ${AM.stateWord(u).cls}"></i><span>${WORD[u.state] || "Stopped"}</span>${pBtn("log:" + u.id, "Log", "util")}${pBtn("restart:" + u.id, "Restart")}`);
+      const why = u.errText || (up ? "" : u.detail);
+      if (why) h += `<div class="msg ${u.state === "error" || u.state === "hung" ? "err" : ""}">${E(first(why).replace("RESTART", "Restart"))}</div>`;
+      if (u.note) h += `<div class="msg">${E(first(u.note.replace(/^attached — /, "")))}</div>`;
+      h += pRow("supervise:" + u.id, "Supervise", pTg("supervise:" + u.id, "Supervise", u.supervise), { sub: "Restart it when it stops" });
+      h += pInfo("Port", E(u.port)) + pInfo("PID", u.pid ? E(u.pid) : "None") +
+        pInfo("Uptime", up && u.uptime != null ? AM.uptime(u.uptime) : "None") + pInfo("Restarts", u.restarts || 0);
+    });
+    return h;
+  }
+
+  function plainCalendar(s) {
+    const c = s.calendar || {}, st = c.status, ask = st === "notDetermined" || st === "writeOnly";
+    const word = { granted: "Full access", denied: "Denied", restricted: "Restricted", writeOnly: "Write only", notDetermined: "Not asked" }[st] || "Unknown";
+    const act = st === "granted" ? "calRefresh" : ask ? "calRequest" : "calOpenSettings";
+    let h = pHead(2) + pRow(act, "Access", `<span>${word}</span>` + pBtn(act, st === "granted" ? "Refresh" : ask ? "Allow access" : "Open System Settings"));
+    if (st !== "granted") return h;
+    h += `<h3>Calendars</h3><ul class="cals">`;
+    (c.calendars || []).forEach((k) => {
+      h += `<li class="r row" data-act="calToggle:${E(k.id)}"><span class="chk ${k.on ? "on" : ""}"></span><span class="swatch" style="background:${E(k.color || "#6E6860")}"></span><span class="cutoff">${E(k.title)}</span><span class="v">${E(k.source || "")}</span></li>`;
+    });
+    h += `</ul>`;
+    if (!(c.calendars || []).length) h += `<div class="msg">No calendars</div>`;
+    h += `<h3>Today</h3>`;
+    (c.today || []).forEach((e) => {
+      h += `<div class="r"><span class="tm">${e.allDay ? "All day" : E(e.time) + " – " + E(e.end)}</span><span class="cutoff">${E(e.title)}</span><span class="v">${E(e.cal)}</span></div>`;
+    });
+    if (!(c.today || []).length) h += `<div class="msg">No events</div>`;
+    return h;
+  }
+
+  function plainBehaviour(s) {
+    const v = s.idleSeconds || 60, L = s.launchAtLogin || {}, c = s.calls || {}, w = c.when || {}, k = s.locks || {}, sl = k.sleep || {};
+    const near = IDLE_STEPS.indexOf(IDLE_STEPS.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a));
+    const step = (down, up, text) => pBtn(down, "−", "sq") + `<span class="num">${text}</span>` + pBtn(up, "+", "sq");
+    let h = pHead(3);
+    h += pTog("proactive", "Proactive talk", s.proactive);
+    h += pRow("idleUp", "Idle interval", `<input class="lcdr" id="idleRange" type="range" aria-label="Idle interval" min="0" max="${IDLE_STEPS.length - 1}" step="1" value="${Math.max(0, near)}">` + step("idleDown", "idleUp", pTime(v)), { lr: "idle" });
+    h += pTog("onTop", "Always on top", s.onTop);
+    h += pTog("startClickThrough", "Start click-through", s.startClickThrough);
+    const login = String(L.status || "");
+    h += pTog("launchAtLogin", "Launch at login", L.on, { info: /approval|failed|not found/.test(login) ? E(first(login)) : "" });
+
+    h += `<h3>Calls</h3>`;
+    h += pTog("callsEnabled", "Phone calls", c.enabled);
+    h += pRow("callWhen", "Ring when", `<span class="opts">${WHEN.map((x) => `<button type="button" class="btn" aria-pressed="${!!w[x]}" data-btn="callWhen:${x}">${cap(x)}</button>`).join("")}</span>`, { lr: "when" });
+    const tones = c.ringtones || [], cur = tones.find((t) => t.id === c.ringtone);
+    const nice = (n) => E(String(n).replace(/\.[a-z0-9]+$/i, ""));
+    h += pRow("ringPreview", "Ringtone", `<span class="cutoff">${cur ? nice(cur.name) : c.ringtone ? nice(String(c.ringtone).split("/").pop()) : "None"}</span>` +
+      pBtn("ringPreview", c.previewing ? "Stop" : "Play") + pBtn("ringChoose", "Choose file…"), { lr: "ring" });
+    h += `<ul class="cals">` + tones.map((t) => `<li class="r row" data-act="ringSet:${E(t.id)}"><span class="rad ${t.id === c.ringtone ? "on" : ""}"></span><span class="cutoff">${nice(t.name)}</span><span class="v">${t.custom ? "Custom file" : E(t.dur || "")}</span></li>`).join("") + `</ul>`;
+    h += pRow("ringReveal", "Ringtone folder", `<span class="cutoff">${c.dirOk === false ? "Missing: " : ""}${E(c.dir || "")}</span>` + pBtn("ringReveal", "Reveal"));
+    h += pRow("coolUp", "Call cooldown", step("coolDown", "coolUp", (c.cooldownMin || 10) + " min"), { lr: "cool" });
+    const st = c.phase && c.phase !== "idle" ? cap(c.phase) : c.deferred ? "Waiting for unlock" : c.lastRing ? "Last " + E(c.lastRing) : "";
+    h += pRow("callTest", "Test call", `<span>${st}</span>` + pBtn("callTest", "Ring now"));
+
+    h += `<h3>Lock</h3>`;
+    h += pTog("proposeLocks", "Propose locks", k.propose !== false);
+    const off = !!sl.readOnly, bad = sl.error && sl.error !== "locked" ? "Failed: " + E(sl.error) : "";
+    h += pRow(off ? "" : "sleepLock", "Sleep lock", `<span>${bad || E(sl.window || "00:00 – 06:00")}</span>` + pTg("sleepLock", "Sleep lock", sl.enabled, off || sl.busy), { sub: "Changes apply from tomorrow" });
+    h += pTog("lateNightCalls", "Late-night calls", k.night !== false);
+    return h;
+  }
+
+  function plainHotkeys(s) {
+    const H = s.hotkeys || {}, SIZE = { sizeUp: "Larger", sizeDown: "Smaller", sizeReset: "Reset size" };
+    const rows = HOTKEY_ROWS.flatMap((r) => r.parts ? r.parts.map((id) => [id, SIZE[id]]) : [[r.id, { showHide: "Show / hide", mute: "Mute microphone", dim: "Dim screen", talk: "Push to talk", clickThrough: "Click-through" }[r.id]]]);
+    let h = pHead(4);
+    if (s.hotkeyError) h += `<div class="msg err">${E(s.hotkeyError)}</div>`;
+    rows.forEach(([id, name]) => {
+      const keys = (H[id] || {}).keys || [];
+      const text = keys.map((k) => k.wide ? cap(k.label) : E(k.glyph === "=" && id === "sizeUp" ? "+" : k.glyph)).join(" ");
+      const v = s.recording === id ? pBtn("hotkeyCancel", "Cancel", "util") + `<span class="btn rec">Press new keys…</span>`
+        : (keys.length ? pBtn("clear:" + id, "Clear", "util") : "") + pBtn("rec:" + id, text || "Record", "keys2");
+      h += pRow("rec:" + id, name, v, { sub: id === "talk" ? "Turns the microphone on or off" : "" });
+    });
+    return h;
+  }
+
+  function plainDeveloper(s) {
+    return pHead(5) + pTog("devMode", "Developer mode", s.devMode) +
+      pRow("reload", "Companion window", pBtn("reload", "Reload")) +
+      pRow("revealLogs", "Log folder", `<span class="cutoff">${E(s.logDir)}</span>` + pBtn("revealLogs", "Reveal")) +
+      pRow("exportDiagnostics", "Diagnostics", pBtn("exportDiagnostics", "Export"), { sub: "Logs and versions, without keys" }) +
+      pRow("permissions", "Permissions", pBtn("permissions", "Open")) +
+      pRow("inspectorHint", "Web inspector", pBtn("inspectorHint", "Show how"));
+  }
+
+  function plainAbout(s) {
+    return pHead(6) + pInfo("App", "Amadeus for macOS") + pInfo("Version", E(s.version)) + pInfo("Build", E(s.build)) + pInfo("Bundle", E(s.bundleId)) +
+      pInfo("Companion", "http://127.0.0.1:12394/ui/") + pInfo("Core", ":12394") + pInfo("Logs", E(s.logDir)) + pInfo("Settings", "UserDefaults, com.kimi.amadeus") +
+      pInfo("Fonts", "DotGothic16, DSEG7/14, B612 Mono, IBM Plex Mono (SIL OFL)");
+  }
+
   const RENDER = { 1: secServices, 2: secCalendar, 3: secBehaviour, 4: secHotkeys, 5: secDeveloper, 6: secAbout };
+  const PLAIN = { 1: plainServices, 2: plainCalendar, 3: plainBehaviour, 4: plainHotkeys, 5: plainDeveloper, 6: plainAbout };
+  let shown = "";   // plain look: what the pane holds, so that a push with nothing new leaves a pressed button alone
 
   function paneRows() { return [...document.querySelectorAll("#pane .row")]; }
 
   function render(s) {
     const scroll = $("#pane").scrollTop;
     renderMenu(s);
-    $("#pane").innerHTML = RENDER[section](s);
+    const html = (plain() ? PLAIN : RENDER)[section](s), fresh = !plain() || html !== shown;
+    if (fresh) {
+      const at = document.activeElement && document.activeElement.dataset.btn;
+      $("#pane").innerHTML = html;
+      const same = at && [...document.querySelectorAll("#pane [data-btn]")].find((b) => b.dataset.btn === at);
+      if (same) same.focus({ preventScroll: true });
+    }
+    shown = html;
     $("#pane").scrollTop = scroll;
     const rows = paneRows();
     if (row >= rows.length) row = Math.max(0, rows.length - 1);
     rows.forEach((r, i) => r.classList.toggle("cur", focus === "pane" && i === row && !r.classList.contains("rec")));
     if (focus === "pane" && rows[row]) rows[row].scrollIntoView({ block: "nearest" });
-    if (focus === "pane" && rows[row] && rows[row].dataset.lr === "when") {
-      const b = rows[row].querySelectorAll(".opts .box")[callPart]; if (b) b.classList.add("part");
+    document.querySelectorAll("#pane .part").forEach((b) => b.classList.remove("part"));
+    if (focus === "pane" && rows[row] && rows[row].dataset.lr === "when" && (!plain() || kbd())) {
+      const b = rows[row].querySelectorAll(".opts [data-btn]")[callPart]; if (b) b.classList.add("part");
     }
     const range = $("#idleRange");
-    if (range) range.addEventListener("change", () => AM.send("idle", { seconds: IDLE_STEPS[parseInt(range.value, 10)] }));
+    if (range && fresh) range.addEventListener("change", () => AM.send("idle", { seconds: IDLE_STEPS[parseInt(range.value, 10)] }));
     // context soft key
     let mid = "OK";
     if (section === 4) mid = s.recording ? "CANCEL" : "RECORD";
@@ -383,6 +519,7 @@
     else if (section === 2 || section === 3 || section === 5) mid = "TOGGLE";
     $("#skMid").textContent = mid;
   }
+  const kbd = () => document.documentElement.classList.contains("kbd");   // the plain look marks the row only while the keys are used
   function rerender() { if (AM.state) render(AM.state); }
 
   /* ---------------- actions ---------------- */
@@ -459,7 +596,7 @@
     if (r) {
       focus = "pane"; row = paneRows().indexOf(r);
       if (r.closest(".cals")) doAct(r.dataset.act);
-      if (r.dataset.lr === "when") { const ob = e.target.closest(".opts .box"); if (ob) callPart = [...ob.parentElement.children].indexOf(ob); }
+      if (r.dataset.lr === "when") { const ob = e.target.closest(".opts [data-btn]"); if (ob) callPart = [...ob.parentElement.children].indexOf(ob); }
       rerender();
     }
   });
@@ -472,9 +609,12 @@
   $("#skBack").addEventListener("click", back);
   $("#pkBack").addEventListener("click", back);
 
+  document.addEventListener("mousedown", () => document.documentElement.classList.remove("kbd"));
   document.addEventListener("keydown", (e) => {
     if (AM.state && AM.state.recording) return; // the app captures keys while recording
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target && e.target.tagName === "BUTTON" && (e.key === "Enter" || e.key === " ")) return;   // it presses itself
+    if (/^(Arrow|Enter$)/.test(e.key)) document.documentElement.classList.add("kbd");
     if (e.target && e.target.tagName === "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
     const k = e.key;
     if (k >= "1" && k <= "6") { setSection(parseInt(k, 10), false); e.preventDefault(); return; }
@@ -490,14 +630,21 @@
     if (k === "ArrowDown") { row = Math.min(n - 1, row + 1); sizePart = 0; rerender(); e.preventDefault(); }
     else if (k === "ArrowUp") { row = Math.max(0, row - 1); sizePart = 0; rerender(); e.preventDefault(); }
     else if (k === "Enter" || k === " ") { ok(); e.preventDefault(); }
-    else if (k === "Escape" || k === "ArrowLeft" && !(section === 4 && row === 5) && !lr) { back(); e.preventDefault(); }
-    else if (section === 4 && row === 5 && (k === "ArrowLeft" || k === "ArrowRight")) { sizePart = (sizePart + (k === "ArrowRight" ? 1 : 2)) % 3; rerender(); e.preventDefault(); }
+    else if (k === "Escape" || k === "ArrowLeft" && !(section === 4 && row === 5 && !plain()) && !lr) { back(); e.preventDefault(); }
+    else if (section === 4 && row === 5 && !plain() && (k === "ArrowLeft" || k === "ArrowRight")) { sizePart = (sizePart + (k === "ArrowRight" ? 1 : 2)) % 3; rerender(); e.preventDefault(); }
     else if (lr && (k === "ArrowLeft" || k === "ArrowRight")) { lrStep(lr, k === "ArrowRight" ? 1 : -1); e.preventDefault(); }
     else if (section === 4 && (k === "Backspace" || k === "Delete")) { const r = paneRows()[row]; if (r) { const c = r.querySelector("[data-btn^='clear']"); if (c) doAct(c.dataset.btn); } e.preventDefault(); }
   });
 
   // the app can jump to a section (e.g. "Open Settings…" from the menu)
   window.amadeusSection = function (n) { setSection(Math.min(6, Math.max(1, n | 0)), false); };
+
+  // a plugin interface came into use or went away while the page is open: same section, same state, other look
+  window.amadeusLook = function (look) {
+    if (document.documentElement.dataset.look === look) return;
+    AM_setLook(look); shown = ""; row = 0; sizePart = 0; focus = "menu";
+    rerender();
+  };
 
   AM.onState(render);
 })();

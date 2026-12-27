@@ -233,6 +233,7 @@ id_ed25519*
 .netrc
 .codex/
 *token*
+!core/voice/edge_token.py
 id_rsa
 id_ed25519
 token.env
@@ -240,8 +241,16 @@ token.env
 # Amadeus runtime data (today.json, speech logs, LLM usage audit) lives outside git
 data/
 
+# Release artifacts and signing identities
+*.zip
+*.dmg
+*.p12
+
 # Local edit backups and macOS files
 *.bak
 *.bak-*
 *.orig*
 .DS_Store
+
+# AMA-63: brief-runner logs and brief copies (they quote the user's words); they live outside the repo
+/briefs/

@@ -1,13 +1,11 @@
 """Feature #4, summon HUD, plus the Live2D test motions: hub routes only (demo/trigger only).
 
 Nothing here runs on its own: no timer, no pipeline hook, no LLM. The two routes are
-called by the Hammerspoon hotkey (integrations/hammerspoon/amadeus_summon.lua), by
-`amadeus trigger summon|motion`, or by curl.
+called by `amadeus trigger summon|motion`, or by curl.
 
 * POST /hud/toggle {state?}: `state` "on"|"off" sets it, no body (or no state) flips it.
   Broadcasts `summon {state}` to the browser (policy action, audited) and answers
-  {"ok": true, "state": ..., "clients": N}. N = browsers on /events; Hammerspoon opens
-  the page only when N == 0, so it never opens duplicate tabs.
+  {"ok": true, "state": ..., "clients": N}. N counts browsers on /events.
 * POST /debug/motion {name}: name in dismiss|lean|perch|stop -> broadcast `motion {name}`.
 
 The hub keeps `hud` in its state; a browser that connects while it is "off" gets

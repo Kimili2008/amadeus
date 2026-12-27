@@ -36,6 +36,9 @@ class UsageAudit:
             "batch_id": batch_id,
             "error": error,
         }
+        for key in ("cached_tokens", "cache_write_tokens"):  # BRIEF-D: only when the provider reported it
+            if getattr(u, key, None) is not None:
+                entry[key] = getattr(u, key)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")

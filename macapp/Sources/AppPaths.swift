@@ -1,19 +1,29 @@
 import Foundation
 
-/// BETA-PACK: where the core, OLV, fillers and logs live. One setting decides it:
+/// BETA-PACK: where the core, fillers and logs live. One setting decides it:
 ///   env `AMADEUS_HOME`, or the defaults key `amadeusHome` (the beta installer writes it), = a beta root
-///   (`~/Library/Application Support/AmadeusBeta`): root/core, root/olv, root/fillers, root/keys.env, root/logs.
-///   Neither set = the developer layout under ~/Developer (Kimi's own setup, unchanged).
+///   (`~/Library/Application Support/AmadeusBeta`): root/core, root/fillers, root/keys.env, root/logs.
+///   Neither set = the developer layout under ~/Developer (the user's own setup, unchanged).
 /// Pure (Foundation only) so build/betapack-check can test it with a tiny main.
 struct AppPaths: Equatable {
     let beta: Bool
     let root: String?          // beta root, nil in the developer layout
     let coreDir: String
-    let olvDir: String
     let fillerDir: String
-    let logDir: String         // OLV / core / launcher logs
+    let logDir: String         // core / launcher logs
     let launcherScript: String? // start-all.sh (developer layout only)
     let keysFile: String?      // keys.env (beta only)
+
+    /// Which plugin interface is in use; written by core/plugins/shell.py.
+    var uiShellFile: String { coreDir + "/data/state/ui_shell.json" }
+
+    /// True while a plugin draws the interface: "shell" holds its id. No file, null or "" = the built-in interface.
+    static func pluginShellInUse(file: String) -> Bool {
+        guard let d = FileManager.default.contents(atPath: file),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let id = o["shell"] as? String else { return false }
+        return !id.isEmpty
+    }
 
     static let defaultsKey = "amadeusHome"
     static let betaFolder = "Library/Application Support/AmadeusBeta"
@@ -25,12 +35,12 @@ struct AppPaths: Equatable {
         if let r = raw {
             var root = expand(r)
             while root.count > 1 && root.hasSuffix("/") { root.removeLast() }
-            return AppPaths(beta: true, root: root, coreDir: root + "/core", olvDir: root + "/olv",
+            return AppPaths(beta: true, root: root, coreDir: root + "/core",
                             fillerDir: root + "/fillers", logDir: root + "/logs", launcherScript: nil,
                             keysFile: root + "/keys.env")
         }
         let dev = home + "/Developer"
-        return AppPaths(beta: false, root: nil, coreDir: dev + "/amadeus", olvDir: dev + "/Open-LLM-VTuber",
+        return AppPaths(beta: false, root: nil, coreDir: dev + "/amadeus",
                         fillerDir: dev + "/kurisu-tts/fillers-fish", logDir: dev + "/kurisu-tts/logs",
                         launcherScript: dev + "/kurisu-tts/start-all.sh", keysFile: nil)
     }

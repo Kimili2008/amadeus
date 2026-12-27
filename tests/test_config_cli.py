@@ -15,7 +15,10 @@ from tests.conftest import LONDON
 
 def test_repo_config_loads_with_expected_defaults():
     cfg = load_config()
-    assert cfg.timezone == "Europe/London" and cfg.context.reply_language == "ja-JP"
+    assert cfg.tz_setting == "system" and cfg.context.reply_language == "en"
+    assert cfg.paths.persona_dir is None and not cfg.dialogue.lines and cfg.dialogue.plugin is None
+    assert cfg.voice.tts.provider == "off" and not cfg.screen.enabled and cfg.plugins.catalog_url is None
+    assert not any(cfg.plugins.modules.model_dump().values())
     assert cfg.debounce.window_s == 45 and cfg.calendar.poll_interval_s == 60
     assert cfg.gatekeeper.quiet_hours.start == "23:30" and cfg.gatekeeper.quiet_hours.end == "07:30"
     assert cfg.gatekeeper.user_speech_bypasses_rules and not cfg.gatekeeper.user_speech_counts_toward_cap
@@ -70,7 +73,7 @@ def test_cli_check_config(capsys, monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     assert main(["check-config"]) == 0
     out = capsys.readouterr().out
-    assert "persona OK (kurisu" in out and "active=openrouter" in out and "OPENROUTER_API_KEY is not set" in out
+    assert "persona OK (default" in out and "active=openrouter" in out and "OPENROUTER_API_KEY is not set" in out
     assert "placeholder" not in out
 
 
@@ -86,10 +89,16 @@ def test_cli_check_config_reports_broken_files(tmp_path, capsys):
 
 
 def test_cli_render_persona(tmp_path, capsys):
-    out = tmp_path / "olv.txt"
-    assert main(["render-persona", "--out", str(out)]) == 0
-    assert out.read_text() == (REPO_ROOT / "persona" / "kurisu" / "olv_persona_prompt.txt").read_text()
-    assert main(["render-persona", "--stdout", "--language", "en-GB"]) == 0
+    out, folder = tmp_path / "prompt.txt", tmp_path / "persona"
+    folder.mkdir()
+    (folder / "persona.yaml").write_text("name: test\nemotion_tags: [neutral]\n")
+    (folder / "system_prompt.md").write_text("You are a test. Reply in {reply_language}.")
+    (folder / "few_shots.yaml").write_text(
+        "examples:\n  - {id: a, topic: t, situation: s, input: hi, reply: {should_speak: true, message: '[neutral] Hello.'}}\n")
+    assert main(["render-persona"]) == 2 and "no persona folder" in capsys.readouterr().err
+    assert main(["render-persona", "--persona-dir", str(folder), "--out", str(out)]) == 0
+    assert "Assistant: [neutral] Hello." in out.read_text()
+    assert main(["render-persona", "--persona-dir", str(folder), "--stdout", "--language", "en-GB"]) == 0
     assert "Reply in en-GB" in capsys.readouterr().out
 
 
@@ -106,7 +115,8 @@ def test_cli_simulate_demo(tmp_path, capsys):
 
 
 def test_cli_simulate_configured_provider_without_key_fails_cleanly(tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    for key in ("GEMINI_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(key, raising=False)  # whichever provider is active, no real call is made
     rc = main(["simulate", "--events", str(REPO_ROOT / "examples" / "events-demo.json"),
                "--llm", "configured", "--data-dir", str(tmp_path)])  # fmt: skip
     assert rc == 2 and "error:" in capsys.readouterr().err

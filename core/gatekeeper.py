@@ -43,6 +43,7 @@ class Reason(StrEnum):
     MIN_INTERVAL = "min_interval"
     LIGHTS_OUT = "lights_out"  # an allowed lights-out nudge (bypasses quiet hours / interval / cap)
     LIGHTS_OUT_CAP = "lights_out_cap"  # nudge not claimed for this night (cap of 3, stale event)
+    NO_CAPABILITY = "no_capability"  # no active plugin may speak first (core/plugins)
     QUIET_FOR_NIGHT = "quiet_for_night"  # nudge 3 happened: proactive speech blocked until lights_out.end
 
 
@@ -134,7 +135,7 @@ class LightsOutLedger:
             self._save()
 
     def snooze(self, until: datetime) -> None:
-        """Suppress lights-out nudges until `until` (Kimi said "lights back on"). Persisted."""
+        """Suppress lights-out nudges until `until` (The user said "lights back on"). Persisted."""
         with self._lock:
             self._data["snooze_until"] = until.isoformat()
             self._save()

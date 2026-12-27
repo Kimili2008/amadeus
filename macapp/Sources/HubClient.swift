@@ -1,10 +1,27 @@
 import Foundation
 
-/// Listens to the core hub SSE stream (GET http://127.0.0.1:12394/events) so voice
-/// `window_self` actions reach the native app. Hammerspoon only looks for a
-/// browser window whose title contains "Amadeus", so those actions would otherwise
-/// be ignored while the app is the front end. Dim and other types are left to
-/// their existing paths (the app has its own dimmer; the page already listens).
+/// Receives native window and study actions from the loopback hub.
+enum CoreHub {
+    static func request(_ url: URL, timeout: TimeInterval = 3) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        let path = AppPaths.current.coreDir + "/data/state/hub-token"
+        if url.host == "127.0.0.1", url.port == 12394,
+           let token = try? String(contentsOfFile: path, encoding: .utf8) {
+            request.setValue(token.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "X-Anagno-Token")
+        }
+        return request
+    }
+
+    static func post(_ path: String, _ body: [String: Any]) {
+        guard let url = URL(string: "http://127.0.0.1:12394/" + path) else { return }
+        var request = self.request(url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: request).resume()
+    }
+}
+
 final class HubClient: NSObject, URLSessionDataDelegate {
     static let url = URL(string: "http://127.0.0.1:12394/events")!
 
@@ -42,7 +59,7 @@ final class HubClient: NSObject, URLSessionDataDelegate {
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         session?.invalidateAndCancel()
         session = URLSession(configuration: cfg, delegate: self, delegateQueue: .main)
-        var req = URLRequest(url: Self.url)
+        var req = CoreHub.request(Self.url, timeout: 86400)
         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         task = session?.dataTask(with: req)

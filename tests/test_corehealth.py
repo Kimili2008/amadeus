@@ -17,13 +17,7 @@ from core.config import REPO_ROOT
 from core.corelog import RotatingTextFile, core_log
 from core.hub import Hub
 
-OLV_DIR = REPO_ROOT / "integrations" / "olv"
-if str(OLV_DIR) not in sys.path:
-    sys.path.insert(0, str(OLV_DIR))
 
-import core_status  # noqa: E402
-import intent  # noqa: E402
-import llm_actions  # noqa: E402
 
 
 def get_json(url: str, timeout: float = 2.0) -> tuple[int, dict]:
@@ -103,108 +97,6 @@ def test_sigusr1_writes_thread_stacks(tmp_path):
     text = (tmp_path / "core.log").read_text(encoding="utf-8", errors="replace")
     assert "Thread 0x" in text or "Current thread" in text
     assert "test_sigusr1_writes_thread_stacks" in text
-
-
-# --- bridge: cached status, offline block, fixed line ------------------------------------------
-
-
-def make_status(online: bool, spoken: list[str] | None = None) -> core_status.CoreStatus:
-    clock = [100.0]
-    st = core_status.CoreStatus(get=lambda url, t: online, speak=(spoken if spoken is not None else []).append,
-                                runner=lambda fn: fn(), now=lambda: clock[0])  # fmt: skip
-    st._clock = clock  # type: ignore[attr-defined]
-    return st
-
-
-def test_offline_status_adds_the_block():
-    st = make_status(False)
-    out = st.augment_system("persona")
-    assert out.startswith("persona") and core_status.OFFLINE_BLOCK in out
-    assert "cannot do it right now" in out and "Never say that you started" in out
-
-
-def test_online_status_adds_nothing():
-    st = make_status(True)
-    assert st.augment_system("persona") == "persona"
-
-
-def test_unknown_status_counts_as_online():
-    st = core_status.CoreStatus(get=lambda u, t: False, runner=lambda fn: None)  # refresh never finishes
-    assert st.augment_system("persona") == "persona"
-
-
-def test_status_is_refreshed_at_most_every_5_s_and_in_the_background():
-    calls = []
-    clock = [0.0]
-    queued = []
-    st = core_status.CoreStatus(get=lambda u, t: calls.append(t) or True, runner=queued.append, now=lambda: clock[0])
-    st.online(); st.online()
-    assert len(queued) == 1 and calls == []  # reply path only queues the check
-    queued.pop()()
-    assert calls == [core_status.TIMEOUT_S] == [1.0]
-    clock[0] = 3.0; st.online()
-    assert not queued
-    clock[0] = 6.0; st.online()
-    assert len(queued) == 1
-
-
-def test_failed_send_speaks_the_fixed_line_once_per_turn():
-    spoken: list[str] = []
-    st = make_status(True, spoken)
-    assert st.core_unreachable() is True
-    assert st.core_unreachable() is False  # same turn (second send path)
-    assert spoken == [core_status.CORE_DOWN_LINE]
-    assert core_status.OFFLINE_BLOCK in st.augment_system("p")  # marked offline at once
-    st._clock[0] += core_status.LINE_GAP_S + 1  # type: ignore[attr-defined]
-    assert st.core_unreachable() is True and len(spoken) == 2
-
-
-def test_fixed_line_follows_the_persona_rules():
-    line = core_status.CORE_DOWN_LINE
-    assert any(ord(c) > 0x3000 for c in line.split("||EN||")[0])  # the Japanese half is real text at runtime
-    assert "||EN||" in line and "Sorry, I can't do that right now. The core isn't running." in line
-    assert "Kimi" not in line
-
-
-def test_global_status_is_inert_in_tests():
-    assert core_status.STATUS.enabled is False
-    assert core_status.augment_system("p") == "p"
-
-
-def test_send_intent_calls_the_hook_only_when_the_hub_is_unreachable(monkeypatch):
-    hits = []
-    monkeypatch.setattr(intent, "on_core_unreachable", lambda: hits.append(1))
-
-    def refused(url, body, t):
-        raise urllib.error.URLError(ConnectionRefusedError())
-
-    assert intent.send_intent({"intent": "study", "type": "study", "op": "enter"}, poster=refused) == "failed"
-    assert hits == [1]
-    assert intent.send_intent({"intent": "study", "type": "study", "op": "enter"}, poster=lambda u, b, t: 500) == "failed"
-    assert hits == [1]  # the core answered (HTTP error): not "down"
-
-    def timed_out(url, body, t):
-        raise TimeoutError()
-
-    intent.send_lock_reply("confirm", poster=timed_out)
-    assert hits == [1, 1]
-
-    def hub_down_hands_ok(url, body, t):
-        if ":12394" in url:
-            raise urllib.error.URLError(ConnectionRefusedError())
-        return 200
-
-    assert intent.send_intent({"intent": "dim", "type": "dim", "level": 0.5}, poster=hub_down_hands_ok) == "hands"
-    assert hits == [1, 1]  # done through hands: nothing to apologise for
-
-
-def test_llm_actions_appends_the_offline_block(monkeypatch):
-    st = make_status(False)
-    monkeypatch.setattr(core_status, "STATUS", st)
-    monkeypatch.setattr(llm_actions._lock, "augment_system", lambda s, proactive=False: s)
-    monkeypatch.setattr(llm_actions._agenda, "augment_system", lambda s: s)
-    out = llm_actions._system_extras("persona")
-    assert core_status.OFFLINE_BLOCK in out
 
 
 # --- COREHEALTH2: listen backlog ----------------------------------------------------------------

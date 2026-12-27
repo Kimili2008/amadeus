@@ -134,7 +134,7 @@ def test_cap_reached_after_two_reminders(tmp_path, clock, persona):
 
 def test_runtime_calendar_to_speech(config, clock, persona):
     p, llm, sink = setup(config, clock, persona, SPEAK)
-    cal = StubCalendar([CalendarEntry("c1", "Analog Circuits", clock.now() + timedelta(minutes=12))])
+    cal = StubCalendar([CalendarEntry("c1", "Linear Algebra", clock.now() + timedelta(minutes=12))])
     speech = UserSpeechSource(clock)
     rt = Runtime([CalendarPoller(cal, clock), speech], Debouncer(clock, window_s=45, max_wait_s=120), p)
     for _ in range(10):  # 5 minutes in 30 s ticks

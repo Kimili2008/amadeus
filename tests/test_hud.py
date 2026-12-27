@@ -174,8 +174,9 @@ def test_cmd_run_wires_hud_routes(tmp_path, config, clock, monkeypatch):
 
     def sleep(_):
         if seen and not replies:
-            replies.append(request(seen[0], "POST", "/hud/toggle", {})[:2])
-            replies.append(request(seen[0], "POST", "/debug/motion", {"name": "stop"})[:2])
+            secret = {"X-Anagno-Token": seen[0].auth.token}
+            replies.append(request(seen[0], "POST", "/hud/toggle", {}, secret)[:2])
+            replies.append(request(seen[0], "POST", "/debug/motion", {"name": "stop"}, secret)[:2])
 
     rc = cmd_run(_args(tmp_path, cfg, max_ticks=1), sleep=sleep, clock=clock, sources=[],
                  sink=ListSink(), llm=FakeLLM(default=REPLY))  # fmt: skip

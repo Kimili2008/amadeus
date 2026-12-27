@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>anagno</title>
+<link rel="stylesheet" href="katex/katex.min.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="stage" id="stage">
+ <div class="win" id="win">
+  <nav class="rail" id="rail" aria-label="anagno">
+   <div class="rail-g">
+    <button class="rc on" type="button" data-page="home" data-tip="Home" aria-label="Home" aria-current="page"><span class="f"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 10.2 12 3.4l8.4 6.8"/><path d="M5.6 8.8v11.4h12.8V8.8"/></svg></button>
+    <button class="rc shot" type="button" id="railShot" data-tip="Screenshot" aria-label="Screenshot" hidden><span class="f"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.5v-5h5"/><path d="M15.5 3.5h5v5"/><path d="M20.5 15.5v5h-5"/><path d="M8.5 20.5h-5v-5"/></svg></button>
+    <button class="rc" type="button" data-page="study" data-tip="Study room" aria-label="Study room"><span class="f"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h10M8 20l-3-9 7-6 3 2M13 7l3-2 5 7-8 3z"/></svg></button>
+    <button class="rc" type="button" data-page="points" data-tip="Footprints" aria-label="Footprints"><span class="f"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.2V12l3.2 2"/></svg></button>
+    <button class="rc" type="button" data-page="review" data-tip="Review" aria-label="Review"><span class="f"></span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.6" y="10.2" width="16.8" height="10.2" rx="1.8"/><path d="M5.6 6.9h12.8M7.8 3.6h8.4"/></svg></button>
+    <button class="rc" type="button" data-page="curriculum" data-tip="Curriculum" aria-label="Curriculum"><span class="f"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.6C10.2 5.2 7.4 4.6 3.6 4.7v13.4c3.8-.1 6.6.5 8.4 1.9 1.8-1.4 4.6-2 8.4-1.9V4.7C16.6 4.6 13.8 5.2 12 6.6z"/><path d="M12 6.6V20"/></svg></button>
+    <button class="rc" type="button" data-page="competition" data-tip="Competition" aria-label="Competition"><span class="f"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 3.6h9.2v6.6a4.6 4.6 0 0 1-9.2 0z"/><path d="M7.4 5.8H4v1.1a3.7 3.7 0 0 0 3.7 3.7M16.6 5.8H20v1.1a3.7 3.7 0 0 1-3.7 3.7"/><path d="M12 14.8v5.6M8 20.4h8"/></svg></button>
+   </div>
+   <div class="rail-g">
+    <button class="rc" type="button" data-page="plugins" data-tip="Plugins" aria-label="Plugins"><span class="f"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.4 2.8v5M15.6 2.8v5"/><path d="M4.8 7.8h14.4v3a7.2 7.2 0 0 1-14.4 0z"/><path d="M12 18v3.4"/></svg></button>
+    <button class="rc" type="button" data-page="settings" data-tip="Settings" aria-label="Settings"><span class="f"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 14.6a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg></button>
+   </div>
+  </nav>
+  <div class="tb" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="brand" id="brand"><svg viewBox="96 78 312 312" aria-hidden="true"><g fill="var(--ink)"><path d="M 101 380 L 187 145 Q 189 139 196 139 H 265 Q 272 139 275 145 L 402 380 Q 406 388 397 388 H 329 Q 323 388 320 381 L 244 193 Q 241 185 237 193 L 168 381 Q 165 388 159 388 H 107 Q 98 388 101 380 Z"/><path d="M 186 286 C 218 281 256 258 282 239 L 297 262 C 264 289 217 312 184 317 Z"/><path d="M 322 224 C 355 194 382 152 375 135 C 370 124 356 124 342 129 Q 336 131 334 126 L 330 117 Q 328 112 334 109 C 358 100 382 101 396 115 C 423 142 397 198 338 249 Z"/><g fill-opacity=".63"><circle cx="276.28" cy="110.55" r="2"/><circle cx="279.37" cy="104.93" r="2"/><circle cx="283.97" cy="100.46" r="2"/><circle cx="289.29" cy="96.60" r="2"/><circle cx="294.81" cy="93.37" r="2"/><circle cx="300.59" cy="90.56" r="2"/><circle cx="306.36" cy="88.24" r="2"/><circle cx="312.46" cy="86.27" r="2"/><circle cx="318.67" cy="84.79" r="2"/><circle cx="325.15" cy="83.90" r="2"/><circle cx="331.52" cy="83.96" r="2"/><circle cx="337.56" cy="85.91" r="2"/></g></g><circle cx="308" cy="102" r="15" fill="var(--live)"/><g fill="var(--ink)" fill-opacity=".9"><circle cx="339.77" cy="91.20" r="2.4"/><circle cx="337.10" cy="96.49" r="2.4"/><circle cx="332.92" cy="100.79" r="2.4"/><circle cx="328.25" cy="104.37" r="2.4"/><circle cx="323.18" cy="107.53" r="2.4"/><circle cx="318.09" cy="110.20" r="2.4"/><circle cx="312.68" cy="112.59" r="2.4"/><circle cx="306.86" cy="114.72" r="2.4"/><circle cx="301.35" cy="116.32" r="2.4"/><circle cx="295.52" cy="117.54" r="2.4"/><circle cx="289.70" cy="118.17" r="2.4"/><circle cx="283.75" cy="117.94" r="2.4"/><circle cx="278.24" cy="115.94" r="2.4"/></g></svg><span>anagno</span></div>
+
+  <main class="pane" id="pane">
+   <section class="home" id="home">
+    <canvas id="cv" aria-hidden="true"></canvas>
+    <div id="hit"></div>
+    <div id="chat"><div id="msgs"><div id="tail"></div></div></div>
+    <button class="b util strip" id="strip" type="button" hidden><span class="f"></span></button>
+    <button class="b util strip arena" id="arenaLine" type="button" hidden><span class="f"></span></button>
+    <div class="stu-home" id="stuHome" hidden></div>
+    <div id="intro"></div>
+    <section class="tray" id="tray" aria-label="Formula" hidden>
+     <div class="handle" id="handle" role="separator" aria-orientation="horizontal" aria-label="Resize" tabindex="0"></div>
+     <div class="tray-b">
+      <button class="ib" id="trayWide" type="button" aria-label="Open at the side" data-tip="Open at the side" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.6" y="4.6" width="16.8" height="14.8" rx="2"/><path d="M13.4 4.6v14.8"/></svg></button>
+      <button class="ib" id="pin" type="button" aria-label="Pin" data-tip="Pin" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16.5V22"/><path class="body" d="M8.4 9.3 5.6 12.6a1.2 1.2 0 0 0 .9 2h11a1.2 1.2 0 0 0 .9-2l-2.8-3.3.8-5.2a1 1 0 0 0-1-1.1H8.6a1 1 0 0 0-1 1.1z"/></svg></button>
+      <button class="ib" id="trayX" type="button" aria-label="Close" data-tip="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+     </div>
+     <div class="tlist" id="tlist"></div>
+     <button class="b card copy" id="trayCopy" type="button"><span class="f">Copy LaTeX</span></button>
+     <div class="bnav" id="trayNav" hidden><button class="b util" type="button" data-step="-1" aria-label="Previous step"><span class="f">&larr;</span></button><span class="pos"></span><button class="b util" type="button" data-step="1" aria-label="Next step"><span class="f">&rarr;</span></button><button class="b util" id="deckPin" type="button"><span class="f">Pin</span></button><button class="b util" id="deckOpen" type="button"><span class="f">Unfold</span></button></div>
+    </section>
+    <div class="line">
+     <form class="inp" id="inpForm" autocomplete="off"><input id="inp" type="text" maxlength="4000" placeholder="Ask a question" aria-label="Message" spellcheck="false"></form>
+     <form class="askbar" id="askBar" autocomplete="off" hidden><input id="askInp" type="text" maxlength="1000" spellcheck="false"></form>
+     <button class="askbtn ib" id="askBtn" type="button" hidden></button>
+     <div class="mdl" id="mdl" hidden>
+      <button class="b util mdl-b" id="mdlBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mdlPop"><span class="f"></span></button>
+      <div class="mdl-p" id="mdlPop" role="dialog" aria-label="Teaching model" hidden>
+       <div id="mdlList" role="radiogroup" aria-label="Model"></div>
+       <div class="mdl-e"><span id="mdlEffT">Effort</span><div class="seg" id="mdlEff" role="radiogroup" aria-labelledby="mdlEffT"></div></div>
+      </div>
+     </div>
+     <button class="ib" id="stuBtn" type="button" data-tip="Start studying" aria-label="Start studying" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.4" r="7.4"/><path d="M12 9.4v4l2.4 1.6M9.6 2.8h4.8"/></svg></button>
+     <button class="ib" id="boardBtn" type="button" data-tip="Open board" aria-label="Open board" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.2 19.8l1.1-4.4L16.2 4.5a1.9 1.9 0 0 1 2.7 0l.6.6a1.9 1.9 0 0 1 0 2.7L8.6 18.7z"/><path d="M14.4 6.3l3.3 3.3"/></svg></button>
+     <button class="wmic ib" id="wmic" type="button" data-tip="Microphone" aria-label="Microphone" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.2"/></svg></button>
+    </div>
+   </section>
+
+   <section class="page stu" id="study" aria-label="Study room" hidden></section>
+   <section class="page" id="points" hidden><div class="col"><h2>Footprints</h2><div id="ptList"></div></div></section>
+   <section class="page" id="review" aria-label="Review" hidden><div class="rv" id="rvBody"></div></section>
+   <section class="page" id="curriculum" aria-label="Curriculum" hidden></section>
+   <section class="bd" id="openboard" aria-label="Open board" hidden></section>
+   <section class="cp" id="compete" aria-label="Competition" hidden></section>
+   <section class="page pl" id="plugins" aria-label="Plugins" hidden></section>
+   <section class="page pl" id="interface" aria-label="Interface &amp; Plugins" hidden></section>
+   <section class="page" id="settings" hidden><div class="col">
+    <section class="sec"><h2>Persona</h2>
+     <button class="lk" id="rowPlugins" type="button"><span class="k">Plugins</span><span class="v"><span id="pluginName">None</span><span class="chev" aria-hidden="true">&#x203a;</span></span></button>
+     <button class="lk" id="rowShell" type="button" hidden><span class="k">Interface &amp; Plugins</span><span class="v"><span id="shellName"></span><span class="chev" aria-hidden="true">&#x203a;</span></span></button>
+     <div class="r" id="rowTone" hidden><label class="k" for="setTone">Tone</label><div class="v"><select id="setTone"></select><span class="chev" aria-hidden="true">&#x203a;</span></div></div>
+     <div class="r"><label class="k" for="setVoice">Voice</label><div class="v"><select id="setVoice"><option value="en">Speaks English</option><option value="zh">Speaks Chinese</option><option value="ja">Speaks Japanese</option></select><span class="chev" aria-hidden="true">&#x203a;</span></div></div>
+     <div class="r"><div class="k" id="langK">Language</div><div class="v"><div class="seg" id="setLang" role="radiogroup" aria-labelledby="langK"><button class="b tool" type="button" role="radio" data-v="en"><span class="f">English</span></button><button class="b tool" type="button" role="radio" data-v="zh"><span class="f">Chinese</span></button><button class="b tool" type="button" role="radio" data-v="ja"><span class="f">Japanese</span></button></div></div></div>
+     <div class="pv"><p id="pvText" aria-live="polite"></p><button class="b card" id="hear" type="button" hidden><span class="f">Hear</span></button></div>
+    </section>
+    <section class="sec" id="secVoice" hidden><h2>Voice &amp; audio</h2>
+     <div class="r" id="rowOut" hidden><label class="k" for="setOut">Voice output</label><div class="v"><select id="setOut"></select><span class="chev" aria-hidden="true">&#x203a;</span></div></div>
+     <p class="quiet" id="outNote" role="status" hidden></p>
+     <div class="r"><div class="k" id="spK">Speak replies aloud</div><button class="tg" id="setSpeak" type="button" role="switch" aria-labelledby="spK"><i></i></button></div>
+     <div class="r" id="rowListen" hidden><div class="k" id="lsK">Listen after a screenshot</div><button class="tg" id="setListen" type="button" role="switch" aria-labelledby="lsK"><i></i></button></div>
+    </section>
+    <section class="sec"><h2>AnkiConnect</h2>
+     <fieldset id="ankiFields" aria-label="AnkiConnect" disabled>
+      <div class="r"><div class="k" id="ankiEnableLabel">Enable</div><button class="tg" id="ankiEnabled" type="button" role="switch" aria-labelledby="ankiEnableLabel" aria-checked="false"><i></i></button></div>
+      <div class="r"><div class="k" id="ankiAutoLabel">Auto-sync</div><button class="tg" id="ankiAuto" type="button" role="switch" aria-labelledby="ankiAutoLabel" aria-checked="false"><i></i></button></div>
+      <div class="r"><label class="k" for="ankiUrl">URL</label><div class="v"><input id="ankiUrl" type="url" value="http://127.0.0.1:8765" spellcheck="false"></div></div>
+      <div class="r"><label class="k" for="ankiDeck">Deck prefix</label><div class="v"><input id="ankiDeck" value="Anagno"></div></div>
+      <div class="anki-actions"><button class="b card" id="ankiSave" type="button"><span class="f">Save</span></button><button class="b card" id="ankiTest" type="button"><span class="f">Test connection</span></button></div>
+     </fieldset>
+     <p class="quiet" id="ankiResult" role="status"></p>
+    </section>
+    <section class="sec"><h2>General</h2>
+     <div class="r" id="rowTeach" hidden><label class="k" for="setTeach">Teaching model</label><div class="v"><select id="setTeach"></select><span class="chev" aria-hidden="true">&#x203a;</span></div></div>
+     <div class="r"><label class="k" for="setLook">Appearance</label><div class="v"><select id="setLook"><option value="paper">Paper</option><option value="companion">Plugin colors</option></select><span class="chev" aria-hidden="true">&#x203a;</span></div></div>
+     <div class="r" id="rowKey" hidden><div class="k">Screenshot shortcut</div><div class="v" id="keyText"></div></div>
+     <div class="r"><div class="k" id="rmK">Reduce motion</div><button class="tg" id="setCalm" type="button" role="switch" aria-labelledby="rmK"><i></i></button></div>
+     <div class="r" id="rowIntro" hidden><div class="k">Introduction</div><button class="b card" id="introAgain" type="button"><span class="f">Replay</span></button></div>
+    </section>
+   </div></section>
+  </main>
+
+  <aside class="side" id="side" aria-label="Derivation" hidden>
+   <button class="ib fold" id="xbtn" type="button" aria-label="Fold" data-tip="Fold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+   <div class="dscroll" id="dscroll"><img class="fig" id="fig" alt="Your screenshot" hidden><div class="dlist" id="dlist"></div></div>
+   <div class="ft"><div class="bnav" id="sideNav" hidden><button class="b util" type="button" data-step="-1" aria-label="Previous step"><span class="f">&larr;</span></button><span class="pos"></span><button class="b util" type="button" data-step="1" aria-label="Next step"><span class="f">&rarr;</span></button><button class="b util" id="deckAll" type="button"><span class="f">Show all</span></button></div><button class="b card copy" id="sideCopy" type="button"><span class="f">Copy LaTeX</span></button></div>
+  </aside>
+
+  <div id="note" class="note" aria-live="polite"><span class="nv">Noted</span></div>
+  <div id="scr" class="note scr" aria-live="polite"><span class="nv" id="scrv"></span><span class="sb" id="scrb" hidden><button type="button" id="scrno" class="b card"><span class="f">Cancel</span></button><button type="button" id="scrok" class="b pri"><span class="f">Allow</span></button></span></div>
+  <div class="tip" id="tip" role="tooltip" hidden></div>
+  <button class="wb" id="collapse" type="button" data-tip="Mini orb" aria-label="Collapse to mini orb"></button>
+ </div>
+</div>
+<div id="orbHost"></div>
+<div id="orbCap" hidden></div>
+<script src="katex/katex.min.js"></script>
+<script src="orb.js"></script>
+<script src="voice.js"></script>
+<script src="mic.js"></script>
+<script src="camera.js"></script>
+<script src="md.js"></script>
+<script src="widgets.js"></script>
+<script src="study.js"></script>
+<script src="review.js"></script>
+<script src="plugins.js"></script>
+<script src="shell.js"></script>
+<script src="onboarding.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

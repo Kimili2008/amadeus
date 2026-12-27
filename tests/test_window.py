@@ -30,7 +30,7 @@ def test_window_self_defaults_and_clamps():
     a = parse_action({"type": "window_self", "op": "set", "w": 0.1, "h": 2}, "policy")
     assert a.params == {"op": "set", "w": 0.3, "h": 1.0, "anchor": "center"}
     assert parse_action({"type": "window_self", "op": "reset", "scale": 1}, "policy").params == {"op": "reset"}
-    assert parse_action({"type": "window_self", "op": "grow"}, "policy").consumers == ("hands", "browser")
+    assert parse_action({"type": "window_self", "op": "grow"}, "policy").consumers == ("browser",)
 
 
 @pytest.mark.parametrize("raw", [
@@ -43,10 +43,10 @@ def test_window_self_bad_params_dropped(raw):
 
 
 def test_llm_permissions():
-    assert parse_action({"type": "dismiss_window"}, "llm").consumers == ("hands", "browser")
+    assert parse_action({"type": "dismiss_window"}, "llm").consumers == ("desktop", "browser")
     d = parse_action({"type": "window_restore"}, "llm")
     assert isinstance(d, Dropped) and "not allowed from llm" in d.note
-    assert parse_action({"type": "window_restore"}, "policy").consumers == ("hands",)
+    assert parse_action({"type": "window_restore"}, "policy").consumers == ("desktop",)
     accepted, dropped = parse_actions(
         [{"type": "window_self", "op": "shrink"}, {"type": "dismiss_window"}, {"type": "window_restore"}], "llm")
     assert [a.type for a in accepted] == ["window_self", "dismiss_window"] and len(dropped) == 1

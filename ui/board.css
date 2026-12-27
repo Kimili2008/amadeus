@@ -1,0 +1,79 @@
+/* OPEN-BOARD (board.js): one sheet of paper. No boxes, no lines; the tools and the orb stay in place while the sheet scrolls. */
+.bd{position:absolute;inset:0;overflow:hidden;--tutor:#3F6283;animation:page .14s linear}
+.bd-scroll{position:absolute;inset:0;overflow:hidden auto;touch-action:none;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.bd-scroll::-webkit-scrollbar{width:4px}.bd-scroll::-webkit-scrollbar-thumb{background:var(--scroll);border-radius:2px}.bd-scroll::-webkit-scrollbar-track{background:transparent}
+.bd[data-tool=type] .bd-scroll{cursor:text}.bd[data-tool=eraser] .bd-scroll{cursor:cell}.bd[data-tool=select] .bd-scroll{cursor:default}.bd[data-tool=select].over .bd-scroll{cursor:grab}.bd.holding[data-tool=select] .bd-scroll{cursor:grabbing}.bd.foot .bd-scroll{cursor:default;bottom:131px}
+.bd-fit{position:relative;overflow:hidden;min-height:100%}
+.bd-sheet{position:absolute;left:0;top:0;transform-origin:0 0}
+.bd-ink{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.bd-new{animation:bdnew .09s linear both}
+@keyframes bdnew{from{opacity:0}}
+/* the tutor's hand: Kalam for Latin, LXGW WenKai for Chinese, both in ui/fonts (OFL) */
+@font-face{font-family:"Kalam UI";src:url(fonts/kalam-regular.woff2) format("woff2");font-weight:400;font-style:normal;unicode-range:U+0020-024F,U+2010-205F,U+20A0-20BF}
+@font-face{font-family:"WenKai UI";src:url(fonts/lxgw-wenkai-subset.woff2) format("woff2");font-weight:400;font-style:normal}
+.bd-other{font-family:"Kalam UI","WenKai UI",cursive;stroke:none}
+.bd-note{position:absolute;color:var(--tutor);font:400 21px/31px "Kalam UI","WenKai UI",cursive;overflow-wrap:break-word}.bd-note [lang="zh-Hans"]{font-family:"Kalam UI","WenKai UI",cursive}.bd-note p{margin:0}.bd-note p+p{margin-top:5px}.bd-note .katex{font-size:.98em;line-height:1.25}
+.bd-note.solution{border-left:1.5px solid color-mix(in srgb,var(--tutor) 45%,transparent);padding-left:16px}
+/* a figure of board_render */
+.bd-render{position:absolute}.bd-render>img{display:block;width:100%;height:100%;-webkit-user-drag:none}.bd-render.tex{color:var(--tutor);font-size:22px;padding:4px 0;white-space:nowrap}.bd-render.tex .katex-display{margin:0;text-align:left}.bd-render.tex .katex-display>.katex{text-align:left}
+.bd-render.rows{font:14px/21px ui-monospace,"SF Mono",Menlo,"Noto Sans SC UI",monospace;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;white-space:pre}.bd-render.rows>div{min-height:21px}
+.bd-render.rows>small{float:right;margin:-4px -6px 0 18px;font:12px/16px var(--face);color:var(--gray)}
+.bd-c-k{color:#8A4B2F}.bd-c-s{color:#4C6B45}.bd-c-n{color:#8A5A83}.bd-c-c{color:var(--gray);font-style:italic}.bd-c-f{color:#3F6283}.bd-c-b{color:#6A5F2E}
+.bd-fresh{animation:bdnew .3s linear both}
+.bd-words{position:absolute;left:0;top:0;width:100%}
+/* the problem: set in type, in ink; the slate is for what the tutor writes */
+.bd-top{position:absolute;top:84px;color:var(--ink);font:400 27px/40px KaTeX_Main,"Newsreader UI","Noto Serif SC UI",serif;text-wrap:pretty;overflow-wrap:break-word;white-space:pre-line}
+.bd-top .katex{font-size:1em;line-height:1.2}.bd-top .disp{display:block;margin:8px 0;overflow:hidden}
+.bd-top.long{font-size:19px;line-height:29px}.bd-top>div+div{margin-top:14px}
+.bd-tb{overflow:auto hidden;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}.bd-tb table{border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}.bd-tb :is(th,td){padding:4px 11px;text-align:left;font-weight:400;border-bottom:1px solid var(--line)}.bd-tb :is(th,td):first-child{padding-left:0}.bd-tb :is(th,td):last-child{padding-right:0}.bd-tb th{border-bottom-color:var(--ph)}
+.bd-set{all:unset;box-sizing:border-box;width:100%;font:inherit;color:var(--ink);user-select:text;-webkit-user-select:text;cursor:text;field-sizing:content}.bd-set::placeholder{color:var(--ph);opacity:.75}
+.bd-typed{position:absolute;font-size:27px;line-height:36px;white-space:nowrap;color:var(--ink)}.bd-typed .katex{font-size:1.21em}.bd-typed.prose{font-size:19px;white-space:pre}
+.bd :is(.bd-type,.bd-ask){all:unset;box-sizing:border-box;position:absolute;color:var(--ink);caret-color:var(--ink);cursor:text;user-select:text;-webkit-user-select:text}
+.bd-type{height:36px;font-size:22px}.bd-type::placeholder,.bd-ask::placeholder{color:var(--ph)}.bd-type::placeholder{font-size:17px}
+.bd-ask{height:28px;font-size:15px}
+.bd-q{position:absolute;margin:0;max-width:420px;font-size:15px;line-height:20px}
+.bd-x{position:absolute;width:32px;height:32px;margin:-4px;padding:0;justify-content:center;opacity:0;pointer-events:none;transition:opacity .12s linear}
+.bd-x>.f{width:28px;height:28px;padding:0}.bd-x>.f>svg{width:13px;height:13px}.bd-x.show,.bd-x:hover,.bd-x:focus-visible{opacity:1;pointer-events:auto}
+/* tools and the orb */
+.bd-step:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+/* the buttons touch, so the cursor does not change between them */
+.bd-tools{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;background:var(--paper);border-radius:7px;cursor:default}
+/* where there is no room for the names, the tooltips have them */
+.bd.tight .bd-w{display:none}.bd.tight .bd-tools>.b>.f{width:34px;padding:0}
+.bd-pages{display:flex;align-items:center;height:34px;margin-left:16px;border:1px solid var(--edge);border-radius:7px;background:var(--card);box-shadow:0 1px 0 var(--lip)}
+.bd-pages>.b{height:32px;padding:0}.bd-pages>.b>.f{width:34px;height:32px;padding:0;border:0}
+.bd-num{min-width:48px;text-align:center;font-size:13.5px;color:var(--gray);font-variant-numeric:tabular-nums;white-space:nowrap;user-select:none;-webkit-user-select:none}
+:is(.bd-exit,.bd-go){position:absolute}
+.bd-exit{left:26px;top:44px}.bd-exit>.f{background:var(--paper)}
+.bd-go{right:24px;bottom:20px}
+/* what is selected */
+.bd-pick{position:absolute;border:1px solid color-mix(in srgb,var(--ink) 34%,transparent);border-radius:8px;pointer-events:none}.bd-pick.band{border-style:dashed;border-radius:2px}
+.bd-bin{left:100%;top:-10px}.bd-bin>.f{background:var(--paper)}
+.bd-tutor{position:absolute;right:0;top:0;width:0;height:0}
+.bd-orb{position:absolute;right:12px;top:50px;pointer-events:none}
+.bd-mic{position:absolute;right:106px;top:71px}.b.bd-mic>.f{width:34px;padding:0}
+.bd-say{position:absolute;right:22px;top:136px;width:236px;text-align:right;pointer-events:none}
+.bd-sub,.bd-brief{margin:0;font:400 17px/24px "Newsreader UI","Noto Serif SC UI",serif;color:var(--gray);text-wrap:balance}
+/* the words keep their place until they have faded: what stands under them moves up only then */
+.bd-sub{opacity:0;max-height:0;overflow:hidden;transition:opacity 1s linear,max-height 0s linear 1s}.bd-sub.on{opacity:1;max-height:400px;overflow:visible;transition:opacity .12s linear,max-height 0s}.bd.aloud .bd-sub{color:var(--ink)}
+.bd-brief{color:var(--tutor)}.bd-say .katex{font-size:1.05em;line-height:1}.bd.foot .bd-sub{display:none}
+.bd-in{all:unset;box-sizing:border-box;display:block;width:100%;height:28px;font-size:14px;text-align:right;color:var(--ink);opacity:0;transition:opacity .2s;pointer-events:auto;cursor:text}.bd-in::placeholder{color:var(--ph)}
+.bd-past{margin-right:-14px;opacity:0;transition:opacity .2s;pointer-events:auto}
+.bd-tutor:hover :is(.bd-in,.bd-past),.bd-tutor:focus-within :is(.bd-in,.bd-past),.bd-in:not(:placeholder-shown){opacity:1}.bd.foot :is(.bd-in,.bd-past:not(.bd-keep)){display:none}.bd.foot .bd-keep{opacity:1}
+/* Footprints: one hairline, one dot, and what each step added */
+.bd-foot{position:absolute;left:40px;right:40px;bottom:0;height:130px;background:var(--paper)}
+.bd-track{position:absolute;left:0;right:0;top:-10px;height:21px;cursor:pointer;touch-action:none}
+.bd-track::before{content:"";position:absolute;left:0;right:0;top:10px;height:1px;background:#D3CCBF}
+.bd-track i{position:absolute;top:6px;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:var(--ink)}
+.bd-steps{position:absolute;left:0;right:0;top:14px;height:92px;display:flex;justify-content:space-between;align-items:center;gap:30px;overflow:auto hidden;scrollbar-width:none;outline:none}.bd-steps::-webkit-scrollbar{display:none}
+.bd-steps.l{mask-image:linear-gradient(90deg,transparent,#000 56px)}.bd-steps.r{mask-image:linear-gradient(270deg,transparent,#000 56px)}.bd-steps.l.r{mask-image:linear-gradient(90deg,transparent,#000 56px calc(100% - 56px),transparent)}
+.bd-foot:has(.bd-steps:focus-visible) .bd-track i{box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 18%,transparent)}
+.bd-step{all:unset;flex:none;max-width:210px;cursor:pointer;font-size:12.5px;line-height:18px;color:var(--ink)}
+.bd-step svg{display:block}.bd-step b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:400;color:var(--tutor)}.bd-step .katex{font-size:1.04em}
+.bd-step.says>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.bd-t{display:block;max-width:210px;overflow:hidden;white-space:nowrap}
+.bd-step.gone{opacity:.6;text-decoration:line-through}.bd-step.later{opacity:.42}
+/* narrow: nothing written can stand behind the tools */
+.bd.narrow .bd-exit{left:10px}.bd.narrow .bd-go{right:8px}.bd.narrow .bd-go>.f{padding:0 11px}.bd.narrow .bd-tools{left:6px;transform:none}.bd.narrow .bd-tools>.b{padding:0 1px}.bd.narrow .bd-pages{margin-left:4px}.bd.narrow .bd-num{min-width:40px}
+.bd.narrow .bd-scroll{top:92px;bottom:66px}.bd.narrow .bd-say{top:66px;right:148px;width:calc(100vw - var(--rail) - 172px)}.bd.narrow .bd-say :is(.bd-sub,.bd-brief){font-size:15px;line-height:20px}
+.bd.narrow.foot .bd-scroll{bottom:201px}.bd.narrow .bd-foot{left:24px;right:24px}.bd.narrow .bd-brief{position:fixed;left:calc(var(--rail) + 24px);right:24px;bottom:136px;height:60px;overflow:auto;text-align:left;pointer-events:auto}
+html.calm :is(.bd-new,.bd-fresh){animation:none}@media (prefers-reduced-motion:reduce){:is(.bd-new,.bd-fresh){animation:none}}

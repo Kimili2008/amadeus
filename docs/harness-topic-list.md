@@ -110,29 +110,11 @@ _Just enough model intuition to make good engineering decisions. The harness is 
 - [ ] Follow the lecture and train a character-level model on your own Markdown notes.
   - **Done when:** The model produces text in the style of your notes and you can explain what one attention head does.
 
-### 4. Read a real voice agent: Open-LLM-VTuber's agent layer
+### 4. Trace a spoken turn
 
-`[core]` `★★☆` `W1`
+`[core]` `W1`
 
-**Why it matters:** This is the code your self-built harness will replace; knowing where it builds context, calls the model and hands text to TTS tells you exactly what to rebuild.
-
-**Watch**
-- _No vetted video for OLV internals; the docs and source below are the resource._
-
-**Read**
-- [ ] [Backend Architecture Overview](https://docs.llmvtuber.com/en/docs/user-guide/backend/structure) — Open LLM Vtuber docs
-- [ ] [Agent](https://docs.llmvtuber.com/en/docs/user-guide/backend/agent) — Open LLM Vtuber docs
-- [ ] [src/open_llm_vtuber/agent/](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/tree/main/src/open_llm_vtuber/agent) — OLV source. Start with the factory and the interface.
-- [ ] [agent_interface.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/agent/agents/agent_interface.py) — OLV source
-- [ ] [basic_memory_agent.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/agent/agents/basic_memory_agent.py) — OLV source. Find `_to_messages`, `_openai_tool_interaction_loop`, `handle_interrupt`, `chat_with_memory`.
-- [ ] [stateless_llm/openai_compatible_llm.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/agent/stateless_llm/openai_compatible_llm.py) — OLV source. How the streaming LLM call is made.
-- [ ] [conversations/single_conversation.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/conversations/single_conversation.py) — OLV source. `process_single_conversation`: ASR text in, agent, TTS out.
-- [ ] [conversations/tts_manager.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/conversations/tts_manager.py) — OLV source. `TTSTaskManager`: how sentences become audio.
-- [ ] [utils/sentence_divider.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/utils/sentence_divider.py) — OLV source. `SentenceDivider`: how streamed text is cut into speakable chunks.
-
-**Build**
-- [ ] The plan's week-1 note: one page tracing a single spoken turn through OLV, with file and function names.
-  - **Done when:** Your note says where context is built, where the model is called, and where output is handed to TTS, and a friend could find each place from your note alone.
+Read `core/dialogue/context.py`, `core/dialogue/loop.py` and `core/voice/stream.py`. Trace one turn from transcription to the spoken reply. Identify the functions that build the context, call the model and queue speech.
 
 ---
 
@@ -170,7 +152,6 @@ _Everything the harness does is built on one HTTP call. Get fluent with it befor
 
 **Read**
 - [ ] [Model Fallbacks](https://openrouter.ai/docs/guides/routing/model-fallbacks) — OpenRouter
-- [ ] [Language Models (LLM)](https://docs.llmvtuber.com/en/docs/user-guide/backend/llm) — Open LLM Vtuber docs. OLV already abstracts several LLM backends; see how.
 - [ ] [Building A Generative AI Platform](https://huyenchip.com/2024/07/25/genai-platform.html) — Chip Huyen. Where the model gateway sits in a bigger system.
 
 **Build**
@@ -280,7 +261,6 @@ _What an agent is, mechanically: a loop that builds context, calls the model, ru
 - [ ] [How to Build an Agent](https://ampcode.com/how-to-build-an-agent) — Amp (Thorsten Ball). Short and exactly this exercise.
 - [ ] [Factor 8: Own your control flow](https://github.com/humanlayer/12-factor-agents/blob/main/content/factor-08-own-your-control-flow.md) — 12-Factor Agents
 - [ ] [Building agents with the Claude Agent SDK](https://claude.com/resources/articles/building-agents-with-the-claude-agent-sdk) — Anthropic. Optional; how Anthropic structures its own loop.
-- [ ] [basic_memory_agent.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/agent/agents/basic_memory_agent.py) — OLV source. Compare with OLV's loop in `_openai_tool_interaction_loop`.
 
 **Build**
 - [ ] Harness: build context, call model, parse tool calls, execute, append result, repeat. Two tools, a maximum step count, and a printed trace of each step.
@@ -395,7 +375,7 @@ _All Amadeus tools are MCP servers, so the harness must be an MCP client._
 
 `[core]` `★★☆` `W3`
 
-**Why it matters:** OLV has an MCP client today; your harness must have its own, or the “all tools are MCP” principle fails the day you swap the brain.
+**Why it matters:** The harness needs an MCP client, or the “all tools are MCP” principle fails the day you swap the brain.
 
 **Watch**
 - _No vetted video specific to writing a client; the docs below cover it._
@@ -404,8 +384,6 @@ _All Amadeus tools are MCP servers, so the harness must be an MCP client._
 - [ ] [Build an MCP client](https://modelcontextprotocol.io/docs/develop/build-client) — modelcontextprotocol.io
 - [ ] [modelcontextprotocol/python-sdk](https://github.com/modelcontextprotocol/python-sdk) — GitHub
 - [ ] [Transports (spec)](https://modelcontextprotocol.io/specification/latest/basic/transports) — modelcontextprotocol.io
-- [ ] [mcpp/mcp_client.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/mcpp/mcp_client.py) — OLV source. See how OLV does it.
-- [ ] [mcpp/tool_executor.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/mcpp/tool_executor.py) — OLV source
 
 **Build**
 - [ ] Connect your 100-line harness to your own MCP server: start it as a subprocess, list its tools, translate them to the model's tool schema, route calls back.
@@ -440,13 +418,12 @@ _All Amadeus tools are MCP servers, so the harness must be an MCP client._
 - _No vetted video._
 
 **Read**
-- [ ] [MCP Basic Tutorial](https://docs.llmvtuber.com/en/docs/user-guide/mcp/overview) — Open LLM Vtuber docs. How OLV loads MCP servers.
 - [ ] [modelcontextprotocol/servers (reference servers)](https://github.com/modelcontextprotocol/servers) — GitHub. Reference servers, including filesystem.
 - [ ] [Security Best Practices](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices) — modelcontextprotocol.io
 - [ ] [Connect Claude Code to tools via MCP](https://code.claude.com/docs/en/mcp) — Claude Code Docs. Optional; how another client manages servers.
 
 **Build**
-- [ ] Run the filesystem MCP server inside OLV restricted to one folder.
+- [ ] Run the filesystem MCP server restricted to one folder.
   - **Done when:** Asking Kurisu to read a file inside the folder works, and a path outside it (including via `..`) is refused.
 
 ---
@@ -588,8 +565,6 @@ _Latency is the top v0.1 problem; streaming is the main lever._
 - [ ] [Fine-grained tool streaming](https://platform.claude.com/docs/en/agents-and-tools/tool-use/fine-grained-tool-streaming) — Claude Platform Docs. Concept of partial tool arguments.
 - [ ] [Tool & Function Calling](https://openrouter.ai/docs/guides/features/tool-calling) — OpenRouter. See the streaming tool-call behaviour through OpenRouter.
 - [ ] [Function calling](https://developers.openai.com/api/docs/guides/function-calling) — OpenAI API. Streaming section.
-- [ ] [stateless_llm/openai_compatible_llm.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/agent/stateless_llm/openai_compatible_llm.py) — OLV source
-- [ ] [basic_memory_agent.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/agent/agents/basic_memory_agent.py) — OLV source. See how OLV handles tool calls in the loop.
 
 **Build**
 - [ ] Extend your stream script: accumulate tool-call fragments, execute the tool when complete, send the result and keep streaming the answer.
@@ -605,8 +580,6 @@ _Latency is the top v0.1 problem; streaming is the main lever._
 - [ ] [Pipecat Cloud: Enterprise Voice Agents Built On Open Source - Kwindla Hultman Kramer, Daily](https://www.youtube.com/watch?v=IA4lZjh9sTs) — AI Engineer. Why voice-to-voice latency is the number to watch.
 
 **Read**
-- [ ] [utils/sentence_divider.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/utils/sentence_divider.py) — OLV source. A working sentence splitter.
-- [ ] [conversations/tts_manager.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/conversations/tts_manager.py) — OLV source
 - [ ] [WebSocket TTS Streaming](https://docs.fish.audio/api-reference/endpoint/websocket/tts-live) — Fish Audio docs
 - [ ] [Text to Speech](https://docs.fish.audio/developer-guide/core-features/text-to-speech) — Fish Audio docs
 - [ ] [Text to Speech](https://docs.pipecat.ai/pipecat/learn/text-to-speech) — Pipecat docs. Another framework's take.
@@ -628,7 +601,6 @@ _Latency is the top v0.1 problem; streaming is the main lever._
 **Read**
 - [ ] [Voice AI & Voice Agents: An Illustrated Primer](https://voiceaiandvoiceagents.com/) — voiceaiandvoiceagents.com
 - [ ] [Speech Input & Turn Detection](https://docs.pipecat.ai/pipecat/learn/speech-input) — Pipecat docs
-- [ ] [basic_memory_agent.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/agent/agents/basic_memory_agent.py) — OLV source. See `handle_interrupt`.
 - [ ] [Gemini Live API overview](https://ai.google.dev/gemini-api/docs/live) — Gemini API. Optional; the alternative of a native speech-to-speech API.
 
 **Build**
@@ -692,7 +664,6 @@ _What goes into the prompt each turn, and how Kurisu “remembers you”._
 **Read**
 - [ ] [How Claude remembers your project](https://code.claude.com/docs/en/memory) — Claude Code Docs. Claude Code's file-based approach.
 - [ ] [Memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool) — Claude Platform Docs. A memory tool design to compare against.
-- [ ] [src/open_llm_vtuber/agent/](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/tree/main/src/open_llm_vtuber/agent) — OLV source. OLV also ships Letta and Mem0 agents; see how heavy they are.
 
 **Build**
 - [ ] A nightly job that summarises the day into `memory/YYYY-MM-DD.md` and a loader that adds the relevant memory to context.
@@ -709,10 +680,9 @@ _What goes into the prompt each turn, and how Kurisu “remembers you”._
 
 **Read**
 - [ ] [MemGPT: Towards LLMs as Operating Systems](https://arxiv.org/abs/2310.08560) — arXiv 2310.08560
-- [ ] [src/open_llm_vtuber/agent/](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/tree/main/src/open_llm_vtuber/agent) — OLV source. `letta_agent.py` and `mem0_llm.py` are OLV's integrations.
 
 **Build**
-- [ ] Write a one-page comparison of OLV's Letta and Mem0 agents with your Markdown approach.
+- [ ] Write a one-page comparison of Letta and Mem0 with your Markdown approach.
   - **Done when:** The page states clearly when you would switch and what problem would trigger it.
 
 ---
@@ -980,13 +950,12 @@ _The parts around the brain that decide whether it feels like a conversation._
 - _No vetted video._
 
 **Read**
-- [ ] [Speech Recognition (ASR)](https://docs.llmvtuber.com/en/docs/user-guide/backend/asr) — Open LLM Vtuber docs
 - [ ] [sherpa-onnx documentation](https://k2-fsa.github.io/sherpa/onnx/index.html) — k2-fsa
 - [ ] [Pre-trained models](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/index.html) — sherpa-onnx documentation
 - [ ] [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — GitHub
 
 **Build**
-- [ ] Transcribe 10 recordings of your own voice with the model OLV uses and note latency and errors.
+- [ ] Transcribe 10 recordings of your own voice with the configured ASR model and note latency and errors.
   - **Done when:** A table of the recordings with time taken and what was misheard (names and technical words especially).
 
 ### 46. Voice activity and turn detection
@@ -1006,7 +975,7 @@ _The parts around the brain that decide whether it feels like a conversation._
 - [ ] [pipecat-ai/smart-turn](https://github.com/pipecat-ai/smart-turn) — GitHub. Optional; learned end-of-turn model.
 
 **Build**
-- [ ] Tune OLV's VAD silence settings and record how often it cuts you off during natural pauses in 10 utterances.
+- [ ] Tune the microphone VAD silence settings and record how often it cuts you off during natural pauses in 10 utterances.
   - **Done when:** You choose a setting with at most one false cut-off in 10 and write down the trade-off.
 
 ### 47. Streaming TTS with Fish Audio
@@ -1022,8 +991,6 @@ _The parts around the brain that decide whether it feels like a conversation._
 - [ ] [Overview](https://docs.fish.audio/) — Fish Audio docs
 - [ ] [Text to Speech](https://docs.fish.audio/developer-guide/core-features/text-to-speech) — Fish Audio docs
 - [ ] [WebSocket TTS Streaming](https://docs.fish.audio/api-reference/endpoint/websocket/tts-live) — Fish Audio docs
-- [ ] [Speech Synthesis (TTS)](https://docs.llmvtuber.com/en/docs/user-guide/backend/tts) — Open LLM Vtuber docs
-- [ ] [conversations/tts_manager.py](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/src/open_llm_vtuber/conversations/tts_manager.py) — OLV source
 
 **Build**
 - [ ] A small client that sends three clauses over the WebSocket API and plays chunks as they arrive.
@@ -1049,8 +1016,8 @@ _The parts around the brain that decide whether it feels like a conversation._
 - [ ] [Voice AI & Voice Agents: An Illustrated Primer](https://voiceaiandvoiceagents.com/) — voiceaiandvoiceagents.com
 
 **Build**
-- [ ] Read-only: map Pipecat's pipeline stages to OLV's modules in a table.
-  - **Done when:** Every Pipecat stage has an OLV counterpart or an explicit “OLV has no equivalent”.
+- [ ] Read-only: map Pipecat's pipeline stages to the core modules in a table.
+  - **Done when:** Every Pipecat stage has a core counterpart or an explicit “no equivalent”.
 
 ---
 

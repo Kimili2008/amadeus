@@ -8,7 +8,7 @@ debouncer + gatekeeper, so they never make Amadeus speak by themselves:
   terminal app to have Accessibility permission; without it titles are skipped).
   An event fires only after the same app/title has stayed in front for `dwell_s`,
   so quick switching produces nothing.
-* IdleSource: `ioreg` HIDIdleTime. Fires once when Kimi comes back after being
+* IdleSource: `ioreg` HIDIdleTime. Fires once when the user comes back after being
   away for at least `threshold_s` (nothing fires while she is away).
 
 Probes are injectable so tests run offline on any OS.

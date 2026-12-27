@@ -16,9 +16,7 @@ from core.clock import FakeClock
 
 from tests.test_lights_out import Rig, at
 
-spec = importlib.util.spec_from_file_location("amadeus_intent", REPO_ROOT / "integrations" / "olv" / "intent.py")
-intent = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(intent)
+from core.dialogue import speech_intents as intent
 
 
 def z(codes: str) -> str:
@@ -84,53 +82,6 @@ def test_negatives(text):
 def test_action_shapes():
     assert intent.match_intent("bigger") == {"type": "window_self", "op": "grow", "intent": "grow"}
     assert intent.match_intent(z("62ff 56de"))["type"] == "window_restore"
-    assert intent.note_for(intent.match_intent("smaller")) == "[system: window shrunk]"
-
-
-# --- sender -----------------------------------------------------------------------------
-
-
-class FakePoster:
-    def __init__(self, hub_up=True, hub_code=200):
-        self.hub_up, self.hub_code, self.calls = hub_up, hub_code, []
-
-    def __call__(self, url, body, timeout_s):
-        self.calls.append((url, body, timeout_s))
-        if ":12394" in url:
-            if not self.hub_up:
-                raise ConnectionRefusedError("down")
-            return self.hub_code
-        return 200
-
-
-def test_sender_uses_hub_and_snoozes_for_lights():
-    p = FakePoster()
-    assert intent.send_intent(intent.match_intent("turn the lights back on"), poster=p) == "hub"
-    assert [c[0] for c in p.calls] == ["http://127.0.0.1:12394/intent/action", "http://127.0.0.1:12394/lights/snooze"]
-    assert p.calls[0][1] == {"type": "clear_overlay"} and p.calls[1][1] == {"minutes": 60}
-    assert all(c[2] == 1.0 for c in p.calls)
-
-
-@pytest.mark.parametrize("poster", [FakePoster(hub_up=False), FakePoster(hub_code=404)])
-def test_sender_falls_back_to_hands(poster):
-    assert intent.send_intent(intent.match_intent("smaller"), poster=poster) == "hands"
-    assert poster.calls[-1][:2] == ("http://127.0.0.1:12396/action", {"type": "window_self", "op": "shrink"})
-
-
-def test_sender_never_raises():
-    def boom(url, body, timeout_s):
-        raise ValueError("x")
-
-    assert intent.send_intent(intent.match_intent("bigger"), poster=boom) == "failed"
-
-
-def test_handle_user_text_sends_in_background():
-    import threading
-
-    got, done = [], threading.Event()
-    assert intent.handle_user_text("hi", send=lambda i: got.append(i)) is None
-    assert intent.handle_user_text("bigger", send=lambda i: (got.append(i), done.set()))["intent"] == "grow"
-    assert done.wait(2) and got[0]["op"] == "grow"
 
 
 # --- core routes ------------------------------------------------------------------------

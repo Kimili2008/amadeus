@@ -12,7 +12,7 @@ from tests.conftest import LONDON
 
 
 def entry(clock: FakeClock, minutes: float, eid: str = "e1") -> CalendarEntry:
-    return CalendarEntry(id=eid, title="Analog Circuits", start=clock.now() + timedelta(minutes=minutes), location="2.14")
+    return CalendarEntry(id=eid, title="Linear Algebra", start=clock.now() + timedelta(minutes=minutes), location="2.14")
 
 
 def test_event_requires_aware_time():

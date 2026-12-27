@@ -313,11 +313,11 @@ stateDiagram-v2
   [*] --> queued
   queued --> running
   running --> awaiting_approval: approval request / stall detected
-  awaiting_approval --> running: Kimi approves
+  awaiting_approval --> running: The user approves
   awaiting_approval --> cancelled: denied / stop
   running --> succeeded
   running --> failed
-  running --> cancelled: Kimi says stop
+  running --> cancelled: The user says stop
   failed --> queued: auto retry (≤1)
   failed --> [*]
   succeeded --> [*]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
@@ -20,13 +21,13 @@ OUTPUT_CONTRACT = """\
 Respond with ONLY one JSON object and nothing else, exactly:
 {"should_speak": true or false, "message": "..."}
 - should_speak: a JSON boolean. Use false when nothing is worth saying, when you
-  already said it today, or when speaking would interrupt Kimi for no good reason.
+  already said it today, or when speaking would interrupt the user for no good reason.
 - message: when should_speak is true, 1 to MAX_SENTENCES sentences, starting with exactly
   one emotion tag from: TAGS. When should_speak is false, use "".
 - Optional "actions": a list (max 3) of {"type":"dim","level":0-0.85}, {"type":"clear_overlay"}
   or {"type":"notify","text":"..."}; they run only if you speak. Usually omit it.
-- {"type":"window_self","op":"grow"|"shrink"} only when Kimi asks for a bigger/smaller window
-  ("bigger", "smaller", "ZH_BIGGER", "ZH_SMALLER"); {"type":"dismiss_window"} only when Kimi explicitly
+- {"type":"window_self","op":"grow"|"shrink"} only when the user asks for a bigger/smaller window
+  ("bigger", "smaller", "ZH_BIGGER", "ZH_SMALLER"); {"type":"dismiss_window"} only when the user explicitly
   asks you to get rid of / push away the current window.
 - No other keys, no markdown, no commentary outside the JSON."""
 # Chinese "bigger"/"smaller" built from code points (the repo bans literal CJK in source files).
@@ -77,18 +78,32 @@ def load_today(path: str | Path) -> tuple[TodayPlan | None, str | None]:
 
 class ContextBuilder:
     def __init__(
-        self, config: AmadeusConfig, persona: Persona, log: SpeechLog, calendar: CalendarSource | None = None,
+        self, config: AmadeusConfig, persona: Persona | Callable[[], Persona], log: SpeechLog,
+        calendar: CalendarSource | None = None,
     ) -> None:  # fmt: skip
         self.config = config
-        self.persona = persona
+        self._persona = persona   # a callable (the active plugin) is asked for each batch
         self.log = log
         self.calendar = calendar
+
+    @property
+    def persona(self) -> Persona:
+        return self._persona if isinstance(self._persona, Persona) else self._persona()
 
     def system_message(self) -> str:
         contract = OUTPUT_CONTRACT.replace("MAX_SENTENCES", str(self.config.validation.max_sentences)).replace(
             "TAGS", ", ".join(f"[{t}]" for t in self.persona.meta.emotion_tags)
         )
-        return f"{self.persona.system_prompt(self.config.context.reply_language)}\n\n{contract}"
+        return f"{self.persona.system_prompt(self._language())}\n\n{contract}"
+
+    def _language(self) -> str:
+        """LANG: proactive lines are written in the voice language (the core adds the subtitle when it differs)."""
+        try:
+            from core.language import current
+
+            return current().get()["voice_name"]
+        except Exception:  # noqa: BLE001
+            return self.config.context.reply_language
 
     def few_shot_messages(self) -> list[ChatMessage]:
         shots = self.persona.few_shots
@@ -118,7 +133,7 @@ class ContextBuilder:
             "## What you said and what was blocked today\n" + self._log_section(now),
             "## Events to judge now\n" + self._events_section(batch),
             "## Instructions\n"
-            f"Reply language: write the message in {cfg.context.reply_language} "
+            f"Reply language: write the message in {self._language()} only "
             "(the examples above are in English for tone only). "
             "Decide whether to speak, then output only the JSON object.",
         ]
@@ -162,12 +177,12 @@ class ContextBuilder:
             if e.source == "lights_out":
                 n, of = e.payload.get("nudge"), e.payload.get("of", 3)
                 lines.append(
-                    f"Lights-out nudge {n} of {of}: it is {e.payload.get('local_time', 'late')} and Kimi is still "
-                    "at the computer; the screen dims after your line. Be brief (one short sentence), "
-                    "tsundere but caring, and tell Kimi to go to sleep now."
+                    f"Lights-out nudge {n} of {of}: it is {e.payload.get('local_time', 'late')} and the user is still "
+                    "at the computer; the screen dims after your line. Be brief (one short sentence) and kind, "
+                    "and tell the user to go to sleep now."
                 )
         if batch.has_user_speech:
-            lines.append("Kimi is talking to you directly: answer them (this is a reply, not a reminder).")
+            lines.append("The user is talking to you directly: answer them (this is a reply, not a reminder).")
         else:
-            lines.append("These are proactive events; only speak if it genuinely helps Kimi right now.")
+            lines.append("These are proactive events; only speak if it genuinely helps the user right now.")
         return "\n".join(lines)

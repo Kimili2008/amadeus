@@ -14,11 +14,7 @@ from core.llm.fake import FakeLLM
 from core.memory import MemoryFlow, MemoryStore, StoreError, match_command, parse, route
 from core.memory.rules import is_secret
 
-OLV_DIR = REPO_ROOT / "integrations" / "olv"
-if str(OLV_DIR) not in sys.path:
-    sys.path.insert(0, str(OLV_DIR))
 
-import memory_context  # noqa: E402
 
 # EN / JA / ZH samples (escapes: the repository is ASCII only)
 JA_REMEMBER = "\u30c1\u30e5\u30fc\u30c8\u30ea\u30a2\u30eb\u306f\u6728\u66dc\u65e5\u3063\u3066\u899a\u3048\u3066\u304a\u3044\u3066"
@@ -52,8 +48,8 @@ def audit(tmp_path):
 
 
 def test_front_matter_parsing():
-    f = parse("courses/ee.md", "---\ndescription: Analog circuits course\naliases: [EE, circuits]\n---\n- [stated] exam in June\n* tutor is Dr A\n\n# heading\nplain line\n")
-    assert f.description == "Analog circuits course" and f.aliases == ["EE", "circuits"]
+    f = parse("courses/la.md", "---\ndescription: Linear algebra course\naliases: [LA, matrices]\n---\n- [stated] exam in June\n* tutor is Dr A\n\n# heading\nplain line\n")
+    assert f.description == "Linear algebra course" and f.aliases == ["LA", "matrices"]
     assert f.lines == ["[stated] exam in June", "tutor is Dr A", "plain line"]
     g = parse("x.md", "no front matter\n- a")
     assert g.description == "" and g.lines == ["no front matter", "a"]
@@ -99,16 +95,16 @@ def test_atomic_write_leaves_no_temp_files(store):
 
 def test_keyword_match_and_block(tmp_path, store, clock):
     store.add_line("profile.md", "[stated] the user studies electronics")
-    store.add_line("courses/analog-circuits.md", "exam on 12 June", description="Analog circuits", aliases=["op-amp", TUTORIAL_ZH])
+    store.add_line("courses/linear-algebra.md", "exam on 12 June", description="Linear algebra", aliases=["eigenvector", TUTORIAL_ZH])
     store.add_line("people/alice.md", "Alice is in the same lab", description="Alice", aliases=[])
     store.add_line("projects/robot.md", "robot arm project", description="Robot arm")
     f = flow(tmp_path, store, clock)
-    names = [x.path for x in f.match("how does an op-amp work, and is Alice coming?", store.files())]
-    assert names == ["courses/analog-circuits.md", "people/alice.md"] or set(names) == {"courses/analog-circuits.md", "people/alice.md"}
-    assert [x.path for x in f.match(f"{TUTORIAL_ZH}\u600e\u4e48\u6837", store.files())] == ["courses/analog-circuits.md"]
-    b = f.block("tell me about analog circuits")
+    names = [x.path for x in f.match("how does an eigenvector work, and is Alice coming?", store.files())]
+    assert names == ["courses/linear-algebra.md", "people/alice.md"] or set(names) == {"courses/linear-algebra.md", "people/alice.md"}
+    assert [x.path for x in f.match(f"{TUTORIAL_ZH}\u600e\u4e48\u6837", store.files())] == ["courses/linear-algebra.md"]
+    b = f.block("tell me about linear algebra")
     assert b.startswith("## Memory") and "the user studies electronics" in b
-    assert "- courses/analog-circuits.md: Analog circuits" in b       # index: descriptions only
+    assert "- courses/linear-algebra.md: Linear algebra" in b       # index: descriptions only
     assert "exam on 12 June" in b                                      # matched file content
     assert "robot arm project" not in b                                # not matched: index line only
     assert "Never recite" in b and "persona" in b
@@ -174,7 +170,7 @@ def test_remember_forget_recall_via_context(tmp_path, store, clock):
     again = f.context({"text": "remember that my tutorial is on Thursdays", "turn_id": "t1"})  # same turn: once
     assert again["note"] == r["note"] and store.read("profile.md").lines == ["[stated] my tutorial is on Thursdays"]
     rec = f.context({"text": "what do you remember about my tutorial?", "turn_id": "t2"})
-    assert "Answer from these notes only" in rec["note"] and "my tutorial is on Thursdays" in rec["note"]
+    assert "Answer from these notes only" not in rec["note"] and "my tutorial is on Thursdays" in rec["note"]
     fg = f.context({"text": "forget my tutorial", "turn_id": "t3"})
     assert "These notes were deleted" in fg["note"] and "my tutorial is on Thursdays" in fg["note"]
     assert store.read("profile.md").lines == []
@@ -182,6 +178,24 @@ def test_remember_forget_recall_via_context(tmp_path, store, clock):
     assert "Nothing stored matched" in none["note"]
     types = [a["type"] for a in audit(tmp_path)]
     assert types == ["memory_write", "memory_forget"]
+
+
+def test_recall_never_says_nothing_stored(tmp_path, store, clock):
+    store.add_line("plans.md", "[stated] Thursday 2026-12-10 dentist at 9")
+    store.add_line("plans.md", "[stated] Friday 2026-12-11 lab report due")
+    f = flow(tmp_path, store, clock)
+    for q in ("what I have to do tomorrow", "my week events"):
+        r = f.context({"text": f"what do you remember about {q}?", "turn_id": q})
+        assert r["command"] == "recall"
+        assert "Nothing is stored" not in r["note"] and "Say so honestly" not in r["note"]
+        assert "Answer from these notes only" not in r["note"]
+        assert "Thursday 2026-12-10 dentist at 9" in r["text"] and "lab report due" in r["text"]
+
+
+def test_recall_empty_memory_injects_no_hardcoded_nothing(tmp_path, store, clock):
+    f = flow(tmp_path, store, clock)
+    r = f.context({"text": "what do you remember about my week events?", "turn_id": "e"})
+    assert "Nothing is stored" not in r["note"] and "Say so honestly" not in r["note"]
 
 
 def test_explicit_remember_refuses_secrets(tmp_path, store, clock):
@@ -360,29 +374,8 @@ def test_daily_summary_runs_once_after_4am_when_quiet(tmp_path, store, clock):
 # --- bridge: memory_context --------------------------------------------------------------------------
 
 
-def test_bridge_context_and_report():
-    posts = []
-
-    def post(url, body, timeout):
-        posts.append((url, body))
-        return {"text": "## Memory\n- x", "command": None}
-
-    ctx = memory_context.MemoryContext(post=post)
-    assert memory_context.augment_system("persona", "remember x", "42", False, ctx) == "persona\n\n## Memory\n- x"
-    assert posts[-1] == ("http://127.0.0.1:12394/memory/context", {"text": "remember x", "turn_id": "42", "proactive": False})
-    assert ctx.report("hi", "hello", False, runner=lambda fn: fn()) is True
-    assert posts[-1][0].endswith("/memory/turn") and posts[-1][1]["user"] == "hi"
-    assert ctx.report("", "", False, runner=lambda fn: fn()) is False
 
 
-def test_bridge_core_down_is_quiet_and_global_is_inert():
-    def boom(url, body, timeout):
-        raise OSError("refused")
-
-    ctx = memory_context.MemoryContext(post=boom)
-    assert memory_context.augment_system("persona", "hi", "1", False, ctx) == "persona"
-    assert memory_context.CONTEXT.enabled is False
-    assert memory_context.augment_system("persona", "hi", "1", False) == "persona"
 
 
 def test_is_secret():
@@ -452,7 +445,7 @@ def test_prefilter_skips_chatter(text):
 @pytest.mark.parametrize("text", [
     "my exam is on Friday", "I have a tutorial tomorrow at 3", "Alice is moving to London next month",
     "I'm allergic to peanuts", "we are going to Paris on Saturday", "The lab report is due 2026-12-15",
-    "Danny is a friend from school and he studies chemistry", "\u6211\u660e\u5929\u6709\u8003\u8bd5",
+    "Dan is a friend from school and he studies chemistry", "\u6211\u660e\u5929\u6709\u8003\u8bd5",
     "\u79c1\u306f\u7269\u7406\u3092\u52c9\u5f37\u3057\u3066\u3044\u307e\u3059",
 ])  # fmt: skip
 def test_worth_recording_keeps_facts_and_plans(text):
@@ -647,15 +640,15 @@ def test_long_remember_without_llm_is_split_not_dropped(tmp_path, store, clock):
 
 def test_long_remember_is_split_by_the_model(tmp_path, store, clock):
     notes = {"notes": [{"file": "people/alice.md", "line": "Alice is the user's lab partner.", "until": None},
-                       {"file": "profile.md", "line": "The user studies physics at Oxford.", "until": None},
+                       {"file": "profile.md", "line": "The user studies physics at university.", "until": None},
                        {"file": "preferences.md", "line": "The user prefers short answers.", "until": None}]}
     llm = FakeLLM(script=[json.dumps(notes)])
     f = flow(tmp_path, store, clock, llm=llm)
-    r = f.context({"text": "remember that " + "Alice is my lab partner, I study physics at Oxford, and I prefer short "
+    r = f.context({"text": "remember that " + "Alice is my lab partner, I study physics at university, and I prefer short "
                    "answers. " * 4, "turn_id": "a"})  # fmt: skip
     assert store.read("people/alice.md").lines == ["[stated] Alice is the user's lab partner."]
     assert store.read("preferences.md").lines == ["[stated] The user prefers short answers."]
-    assert 'Saved to profile.md: "The user studies physics at Oxford."' in r["note"]
+    assert 'Saved to profile.md: "The user studies physics at university."' in r["note"]
     assert "NOT saved" not in r["note"] and llm.calls[0].max_tokens > 300
 
 
@@ -818,20 +811,55 @@ def test_block_always_states_the_truth_and_the_instruction(tmp_path, store, cloc
     assert 'Saved this turn: "[stated] my tutorial is on Thursdays"' in r and "No memory was written" not in r
 
 
-def test_bridge_gives_command_turns_a_longer_timeout():
-    seen = []
+# --- LATFIX: commands run in the background ------------------------------------------------------------
 
-    def post(url, body, timeout):
-        seen.append(timeout)
-        return {"text": "", "command": None}
 
-    ctx = memory_context.MemoryContext(post=post)
-    memory_context.augment_system("p", "hello there", "1", False, ctx)
-    memory_context.augment_system("p", "please forget my meeting", "2", False, ctx)
-    memory_context.augment_system("p", "\u60f3\u8ba9\u4f60\u5fd8\u6389\u6211\u660e\u5929\u7684\u4e8b\u60c5", "3", False, ctx)
-    memory_context.augment_system("p", "note this down: x", "4", False, ctx)
-    assert seen == [memory_context.TIMEOUT_S, memory_context.COMMAND_TIMEOUT_S, memory_context.COMMAND_TIMEOUT_S,
-                    memory_context.COMMAND_TIMEOUT_S]  # fmt: skip
+
+
+
+
+
+
+
+
+def test_deferred_context_writes_nothing_until_the_command_route(tmp_path, store, clock):
+    llm = FakeLLM(default=j(kind="none"))
+    f = flow(tmp_path, store, clock, llm=llm)
+    body = {"text": "remember that my tutorial is on Thursdays", "turn_id": "a", "defer": True}
+    r = f.context(body)
+    assert r["deferred"] is True and r["command"] is None and llm.calls == [] and store.read("profile.md").lines == []
+    assert "result is not known yet" in r["text"] and "No memory was written" not in r["text"]
+    assert f.context(body)["deferred"] is False                           # a second LLM call of the same turn
+    assert f.run_deferred(body) == {"ok": True, "outcome": "saved"}
+    assert store.read("profile.md").lines == ["[stated] my tutorial is on Thursdays"]
+    r = f.context({"text": "what do you remember about my tutorial?", "turn_id": "b", "defer": True})
+    assert r["command"] == "recall" and r["deferred"] is False            # recall needs no LLM: still in the turn
+    r = f.context({"text": "lovely weather", "turn_id": "c", "defer": True})
+    assert r["deferred"] is False and "No memory was written this turn." in r["text"]
+
+
+def test_deferred_outcomes(tmp_path, store, clock):
+    f = flow(tmp_path, store, clock)                                      # no LLM: the regexes decide
+    def run(text):
+        return f.run_deferred({"text": text, "turn_id": text})["outcome"]
+
+    assert run("remember that my tutorial is on Thursdays") == "saved"
+    assert run("please remember that my tutorial is on Thursdays") == "known"
+    assert run("remember that my card number is 4111 1111 1111 1111") == "not_saved"
+    assert run("forget my dentist") == "nothing_deleted"
+    assert f.context({"text": "the tutorial", "turn_id": "x", "defer": True})["deferred"] is True   # follow-up, no keyword
+    assert run("forget my tutorial") == "deleted" and store.read("profile.md").lines == []
+    assert run("lovely weather") is None
+
+
+def test_deferred_write_error_is_not_a_success(tmp_path, store, clock, monkeypatch):
+    f = flow(tmp_path, store, clock)
+
+    def full(*a, **k):
+        raise StoreError("disk")
+
+    monkeypatch.setattr(f.store, "add_line", full)
+    assert f.run_deferred({"text": "remember that my tutorial is on Thursdays", "turn_id": "a"})["outcome"] == "not_saved"
 
 
 def test_json_truncated_with_inner_list_does_not_return_the_inner_list():

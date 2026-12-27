@@ -110,26 +110,26 @@ def make_dispatcher(tmp_path, clock, *targets):
 
 
 def test_dispatch_routes_by_consumer_and_audits(tmp_path, clock):
-    browser, hands = FakeTarget("browser"), FakeTarget("hands", "hands_unavailable")
-    disp, audit = make_dispatcher(tmp_path, clock, browser, hands)
+    browser, desktop = FakeTarget("browser"), FakeTarget("desktop", "desktop_unavailable")
+    disp, audit = make_dispatcher(tmp_path, clock, browser, desktop)
     disp.submit([{"type": "dim", "level": 0.9}, {"type": "notify", "text": "hi"}, {"type": "nope"}], "llm", batch_id="b1")
     disp.policy("phone_ring", call_id="c1", title="Lecture")
     assert [a["type"] for a in browser.sent] == ["dim", "phone_ring"]
-    assert [a["type"] for a in hands.sent] == ["dim", "notify"]
+    assert [a["type"] for a in desktop.sent] == ["notify"]
     lines = audit.read()
     assert [(e["type"], e["status"]) for e in lines] == [
-        ("nope", "dropped"), ("dim", "hands_unavailable"), ("notify", "hands_unavailable"), ("phone_ring", "delivered"),
+        ("nope", "dropped"), ("dim", "delivered"), ("notify", "desktop_unavailable"), ("phone_ring", "delivered"),
     ]  # fmt: skip
     dim = lines[1]
     assert dim["source"] == "llm" and dim["batch_id"] == "b1" and dim["params"]["level"] == 0.85
-    assert dim["targets"] == {"browser": "delivered", "hands": "hands_unavailable"} and "clamped" in dim["note"]
+    assert dim["targets"] == {"browser": "delivered"} and "clamped" in dim["note"]
     assert set(lines[0]) == {"ts", "source", "type", "params", "status", "targets", "batch_id", "note"}
     assert lines[3]["source"] == "policy" and lines[3]["targets"] == {"browser": "delivered"}
 
 
 def test_broken_target_never_raises(tmp_path, clock):
-    disp, audit = make_dispatcher(tmp_path, clock, BrokenTarget("hands"))
-    assert disp.dispatch(Action("clear_overlay")) == {"hands": "failed: RuntimeError"}
+    disp, audit = make_dispatcher(tmp_path, clock, BrokenTarget("browser"))
+    assert disp.dispatch(Action("clear_overlay")) == {"browser": "failed: RuntimeError"}
     assert audit.read()[0]["status"] == "failed: RuntimeError"
 
 
@@ -167,11 +167,11 @@ def test_output_contract_mentions_actions():
 
 def pipeline_with(tmp_path, clock, persona, *script, **cfg):
     config = make_config(tmp_path, **cfg)
-    browser, hands = FakeTarget("browser"), FakeTarget("hands")
-    disp = build_dispatcher(config, clock, [browser, hands])
+    browser, desktop = FakeTarget("browser"), FakeTarget("desktop")
+    disp = build_dispatcher(config, clock, [browser, desktop])
     sink = ListSink()
     p = build_pipeline(config, FakeLLM(script=list(script)), clock, sink, persona, dispatcher=disp)
-    return p, sink, browser, hands, disp.audit
+    return p, sink, browser, desktop, disp.audit
 
 
 def timer_batch(clock):
@@ -180,12 +180,12 @@ def timer_batch(clock):
 
 def test_pipeline_dispatches_llm_actions_after_speaking(tmp_path, clock, persona):
     acts = [{"type": "dim", "level": 0.3}, {"type": "crt_off"}, {"type": "notify", "text": "Bed."}]
-    p, sink, browser, hands, audit = pipeline_with(tmp_path, clock, persona, reply(actions=acts))
+    p, sink, browser, desktop, audit = pipeline_with(tmp_path, clock, persona, reply(actions=acts))
     result = p.handle(timer_batch(clock))
     assert result.outcome is Outcome.SPOKE and sink.messages
     assert [a.type for a in result.actions] == ["dim", "notify"]
     assert browser.sent == [{"type": "dim", "level": 0.3, "fade_ms": 1500}]
-    assert [a["type"] for a in hands.sent] == ["dim", "notify"]
+    assert [a["type"] for a in desktop.sent] == ["notify"]
     statuses = [(e["type"], e["status"], e["batch_id"]) for e in audit.read()]
     bid = p.log.today(clock.now())[0].batch_id
     assert statuses == [("crt_off", "dropped", bid), ("dim", "delivered", bid), ("notify", "delivered", bid)]
@@ -193,11 +193,11 @@ def test_pipeline_dispatches_llm_actions_after_speaking(tmp_path, clock, persona
 
 
 def test_pipeline_drops_actions_when_silent(tmp_path, clock, persona):
-    p, sink, browser, hands, audit = pipeline_with(
+    p, sink, browser, desktop, audit = pipeline_with(
         tmp_path, clock, persona, reply(False, actions=[{"type": "dim", "level": 0.3}])
     )
     assert p.handle(timer_batch(clock)).outcome is Outcome.SILENT
-    assert browser.sent == [] and hands.sent == []
+    assert browser.sent == [] and desktop.sent == []
     [entry] = audit.read()
     assert entry["status"] == "dropped" and entry["note"].startswith("not spoken")
 
@@ -217,7 +217,7 @@ def test_pipeline_drops_actions_on_sink_error(tmp_path, clock, persona):
 
 
 def test_pipeline_blocked_runs_nothing(tmp_path, clock, persona):
-    p, sink, browser, hands, audit = pipeline_with(
+    p, sink, browser, desktop, audit = pipeline_with(
         tmp_path, clock, persona, reply(actions=[{"type": "dim", "level": 0.3}]),
         gatekeeper=GatekeeperConfig(focus_mode=True),
     )  # fmt: skip

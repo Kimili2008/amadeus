@@ -7,6 +7,7 @@ validation failure or delivery failure leaves Amadeus silent, is logged, and is 
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
@@ -16,7 +17,7 @@ from core.clock import Clock
 from core.context import ContextBuilder
 from core.debounce import EventBatch
 from core.events import EventKind
-from core.gatekeeper import Decision, Gatekeeper
+from core.gatekeeper import Decision, Gatekeeper, Reason
 from core.llm.audit import UsageAudit
 from core.llm.base import LLMClient
 from core.speech_log import RecordKind, SpeechLog, SpeechRecord
@@ -87,8 +88,14 @@ class Pipeline:
     raw_log_chars: int = 500
     dispatcher: ActionDispatcher | None = None  # None = actions in the model output are ignored
 
+    may_speak: Callable[[EventBatch], bool] | None = None   # core/plugins: is a line about these events allowed at all?
+
     def handle(self, batch: EventBatch) -> PipelineResult:
         self._log_user_speech(batch)
+        if self.may_speak is not None and not batch.has_user_speech and not self.may_speak(batch):
+            # asked first, so the events use up neither a model call nor the daily cap
+            decision = Decision(False, (Reason.NO_CAPABILITY,), proactive=True)
+            return PipelineResult(Outcome.BLOCKED, decision, error=decision.reason_text)
         decision = self.gatekeeper.decide(batch)
         if not decision.allowed:
             return PipelineResult(Outcome.BLOCKED, decision, error=decision.reason_text)

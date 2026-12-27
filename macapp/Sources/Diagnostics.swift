@@ -40,7 +40,6 @@ enum Diagnostics {
         add(logs + "/core-supervised.log", as: "core-supervised.log")
         add(logs + "/start-all.log", as: "launcher.log")
         add(paths.coreDir + "/data/logs/core.log", as: "core.log")
-        add(paths.logDir + "/olv.log", as: "olv.log")
         add(paths.logDir + "/core.log", as: "core-launcher.log")
         add("/Library/Logs/AmadeusLock/helper.log", as: "helper.log")
         add(paths.coreDir + "/data/audit/actions.jsonl", as: "audit-last200.jsonl", lastLines: 200)
@@ -51,8 +50,6 @@ enum Diagnostics {
         v += "macOS \(os), \(Self.arch())\n"
         v += "layout: \(paths.beta ? "beta" : "developer")\n"
         if let r = paths.root, let b = try? String(contentsOfFile: r + "/VERSION", encoding: .utf8) { v += "beta package: \(b)" }
-        if let olv = try? String(contentsOfFile: paths.olvDir + "/pyproject.toml", encoding: .utf8),
-           let line = olv.split(separator: "\n").first(where: { $0.hasPrefix("version") }) { v += "OLV \(line)\n" }
         if let core = try? String(contentsOfFile: paths.coreDir + "/pyproject.toml", encoding: .utf8),
            let line = core.split(separator: "\n").first(where: { $0.hasPrefix("version") }) { v += "core \(line)\n" }
         try? v.write(to: tmp.appendingPathComponent("versions.txt"), atomically: true, encoding: .utf8)

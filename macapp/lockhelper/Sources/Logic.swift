@@ -52,7 +52,7 @@ enum Consts {
 enum AllowList {
     static let sites: [String] = [
         // blocklist.yaml always_allow.sites
-        "ox.ac.uk", "canvas.ox.ac.uk", "outlook.office.com", "office.com", "microsoftonline.com",
+        "university", "canvas.university", "outlook.office.com", "office.com", "microsoftonline.com",
         "apple.com", "icloud.com", "openrouter.ai", "fish.audio", "localhost",
         // brief extras (apple.com, icloud.com, localhost already above)
         "127.0.0.1",

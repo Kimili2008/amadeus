@@ -70,7 +70,9 @@ class PhoneCallCoordinator:
         timeout_s: int = 45,
         enabled: bool = True,
         spawn: Callable[[Callable[[], None]], Any] = _spawn,
+        allowed: Callable[[], bool] | None = None,
     ) -> None:
+        self.allowed = allowed or (lambda: True)   # may the active plugin call? (core/plugins)
         self.sink = sink
         self.hub = hub
         self.dispatcher = dispatcher
@@ -88,7 +90,7 @@ class PhoneCallCoordinator:
 
     def emit(self, message: str, *, batch: EventBatch) -> object:
         cal = next((e for e in batch.events if e.kind is EventKind.CALENDAR), None)
-        if not self.enabled or cal is None:
+        if not self.enabled or cal is None or not self.allowed():
             return self.sink.emit(message, batch=batch)
         title = str(cal.payload.get("title") or "Reminder")
         if not self._has_client():

@@ -1,7 +1,7 @@
 """AMA-20: today's/tomorrow's real calendar + today.json tasks, for both LLM paths.
 
 - `calendar_from_config` picks the CalendarSource (stub file, Amadeus.app snapshot, or none).
-- `agenda_lines` / `agenda_text` render a compact block (core Context Builder and OLV bridge).
+- `agenda_lines` / `agenda_text` render a compact block (dialogue context).
 - `complete_task` ticks an open task in data/today.json (atomic write).
 - `register_agenda` wires the hub: GET /context/today, POST /task/done.
 """

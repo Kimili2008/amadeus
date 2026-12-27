@@ -1,17 +1,15 @@
-# Jarvis actions: protocol, hub and hands
+# Jarvis actions: protocol, hub and desktop actions
 
 Amadeus can do small things besides speaking: dim the screen, show a CRT power-off,
 ring a "phone call" in the browser, or pop a macOS alert. These are **actions**.
 Code: `core/actions.py` (whitelist, clamps, audit, dispatch), `core/hub.py` (browser side),
-`core/hands.py` (Hammerspoon side).
+`core/desktop_actions.py` (native macOS notifications and window actions).
 
 ## Ports (127.0.0.1 only)
 
 | port  | who                                        |
 |-------|--------------------------------------------|
-| 12393 | Open-LLM-VTuber (browser UI); not touched  |
 | 12394 | Amadeus hub (this core, `hub.port`)        |
-| 12396 | amadeus-hands, Hammerspoon (`hands.url`)   |
 
 ## Action format
 
@@ -21,13 +19,13 @@ unknown keys ignored (each noted in the audit).
 
 | type          | params (clamped)                                      | consumers      | from LLM |
 |---------------|-------------------------------------------------------|----------------|----------|
-| dim           | level 0..0.85, fade_ms 0..5000 (default 1500)         | browser, hands | yes      |
-| clear_overlay | none                                                  | browser, hands | yes      |
-| crt_off       | none                                                  | browser, hands | no       |
+| dim           | level 0..0.85, fade_ms 0..5000 (default 1500)         | browser | yes      |
+| clear_overlay | none                                                  | browser | yes      |
+| crt_off       | none                                                  | browser | no       |
 | phone_ring    | call_id (<=32), title (<=40), timeout_s 10..120 (45)  | browser        | no       |
 | phone_missed  | call_id, title, at (ISO time)                         | browser        | no       |
 | phone_end     | call_id                                               | browser        | no       |
-| notify        | text (<=80)                                           | hands          | yes      |
+| notify        | text (<=80)                                           | desktop          | yes      |
 | summon        | state "on"/"off" (#4 summon HUD)                      | browser        | no       |
 | motion        | name dismiss/lean/perch/stop (Live2D test motions)    | browser        | no       |
 
@@ -42,7 +40,7 @@ spoken; otherwise they are audited as `dropped` with a `not spoken: ...` note.
 **Audit.** Every action is one line in `data/audit/actions.jsonl` (`paths.actions_audit_file`):
 `{ts, source, type, params, status, targets, batch_id, note}`. `targets` maps each consumer
 to its result; `status` is `delivered` when all consumers got it, otherwise the first
-failure (`no_client`, `hands_unavailable`, `failed: ...`), `dropped` when rejected, or
+failure (`no_client`, `desktop_unavailable`, `failed: ...`), `dropped` when rejected, or
 `accepted` when no consumer is enabled.
 
 ## Hub (127.0.0.1:12394)
@@ -52,8 +50,6 @@ failure (`no_client`, `hands_unavailable`, `failed: ...`), `dropped` when reject
   After that every action is `event: action` + JSON data. `: heartbeat` every 15 s.
 - `GET /state`: `{"overlay": {"level", "crt"}, "ringing", "missed", "hud"}` (`hud` is "on" or "off", default "on").
 - `POST /overlay/clear`: built in. Broadcasts clear_overlay and resets the overlay state.
-  When hands is enabled the core also clears the Hammerspoon overlay, unless the body is
-  `{"source": "hands"}` (the hotkey path, which already cleared it locally).
 - `POST /phone/answer {call_id}`: speak the held reminder line (see "Phone call").
 - `POST /phone/seen`: clear the missed-call list (lid opened).
 - `POST /debug/ring {title, text?}`: test call with a fixed line, no LLM, no Gatekeeper.
@@ -67,20 +63,12 @@ failure (`no_client`, `hands_unavailable`, `failed: ...`), `dropped` when reject
 
   These six are wired by `amadeus run`; a bare hub answers `404 {"error": "not wired"}`.
 
-Security: bound to 127.0.0.1, non-loopback clients get 403, and requests carrying an
-`Origin` header are only accepted from `http://localhost:12393` or `http://127.0.0.1:12393`.
-Requests without an `Origin` (curl, the CLI, Hammerspoon) are allowed.
-
-## Hands (127.0.0.1:12396)
-
-`POST /action` with one action -> `200 {"ok": true}`; `GET /ping` -> `{"ok": true, "version": 1}`.
-Timeout 1 s. If Hammerspoon is not running, the action is audited as `hands_unavailable`
-and Amadeus carries on.
+The hub binds to loopback. Browser requests use the origin serving the companion UI. See `core/hub_auth.py` for the token and session cookie rules.
 
 ## Lights out (feature #11, `core/lights_out.py`)
 
 Between `lights_out.start` and `end` (local time, `timezone`; may cross midnight), while
-Kimi is active, Amadeus nudges at most 3 times per night, at least `interval_min` apart:
+The user is active, Amadeus nudges at most 3 times per night, at least `interval_min` apart:
 
 | nudge | speech                                   | action                    |
 |-------|------------------------------------------|---------------------------|
@@ -92,7 +80,7 @@ Kimi is active, Amadeus nudges at most 3 times per night, at least `interval_min
   00:30 are the same night. Windows must not contain noon.
 - **Active** = the idle source is not "away" (`sources.idle.threshold_s` without input).
   That is the simplest reliable signal; the front-app source only reports changes after a
-  dwell. Without an idle source (not macOS, or disabled) Kimi counts as active.
+  dwell. Without an idle source (not macOS, or disabled) the user counts as active.
 - The dim follows the batch whether she spoke or the model chose silence; it is skipped
   (audited `dropped`) when the Gatekeeper blocked the batch.
 - **Gatekeeper** owns the count (`data/state/lights_out.json`, survives a restart).
@@ -121,15 +109,6 @@ validated and a browser is connected to `/events`, it is held and the browser ri
 
 Demo and trigger only. No timer, pipeline hook or LLM ever sends `summon` or `motion`.
 
-- **Hotkey**: `integrations/hammerspoon/amadeus_summon.lua`, ctrl+alt+cmd+A (falls back to K).
-  Each press calls `POST /hud/toggle`. On "on" it opens `http://localhost:12393/` when
-  `clients == 0` and otherwise brings the default browser forward. On "off" the page plays
-  the power-off. It needs no macOS permission (see the Hammerspoon README).
-- **Page** (`amadeus-ui/jarvis/amadeus-hud.js`): `summon on` plays a reverse-CRT power-on and
-  shows an "AMADEUS // ONLINE" label for 2 s. `summon off` collapses the picture to a line,
-  then a dot, then black, and leaves the page black at 0.96 until the next `summon on`. Click
-  and Esc do not clear it. This layer sits below the lights-out overlay. The demo is
-  `?jarvis-demo=summon`.
 - **State**: the hub keeps `hud`. A browser that connects while it is "off" gets
   `summon {"state": "off", "replay": true}` and goes straight to black with no animation. When
   `hud` is "on", nothing is replayed, because that is the page's normal look.
@@ -139,27 +118,19 @@ Demo and trigger only. No timer, pipeline hook or LLM ever sends `summon` or `mo
 
 | type | params (clamped) | consumers | llm? |
 |------|------------------|-----------|------|
-| `window_self` | `op` grow\|shrink\|set\|reset; `scale` 0.5–2 (grow 1.25, shrink 0.8); `w`/`h` 0.3–1 (set); `anchor` center\|left\|right | hands, browser | yes |
-| `dismiss_window` | none | hands, browser | yes (gatekept) |
-| `window_restore` | none | hands | no (policy/trigger only) |
+| `window_self` | `op` grow\|shrink\|set\|reset; `scale` 0.5–2 (grow 1.25, shrink 0.8); `w`/`h` 0.3–1 (set); `anchor` center\|left\|right | browser | yes |
+| `dismiss_window` | none | desktop, browser | yes (gatekept) |
+| `window_restore` | none | desktop | no (policy/trigger only) |
 
-The context prompt allows `window_self` only when Kimi asks for a bigger or smaller window, and
-`dismiss_window` only when Kimi explicitly asks to get rid of the current window. Hands does
-the moving (see the Hammerspoon README; it needs Accessibility). The page module
-`amadeus-ui/jarvis/amadeus-window.js` plays a gesture: JarvisDismiss for dismiss, Happy or
-TapBody for grow, and Huff or Shy for shrink. Its demos are `winself` and `dismisswin`. The page
-only loads it once a `<script>` tag is added; `index.html` isn't edited here.
+The context prompt allows `window_self` only when the user asks for a bigger or smaller window, and
+`dismiss_window` only when the user explicitly asks to get rid of the current window. Native window actions use macOS Accessibility.
 
 Test route: `POST /debug/window {op: grow|shrink|reset|restore|dismiss}`. From the CLI:
 `amadeus trigger window grow|shrink|reset|restore` and `amadeus trigger dismiss`.
 
-## Speech intents (`integrations/olv/intent.py`)
+## Speech intents
 
-Kimi talks to OLV's own agent, so the OLV bridge also checks each user utterance (typed text
-and ASR results both pass through OLV's `process_user_input`, which the bridge wraps) with a
-deterministic keyword matcher, with no extra LLM call. A match is sent in a background thread
-(1 s timeouts) to `POST /intent/action` on the hub; if the hub is down, it goes straight to
-hands `POST /action`. The reply from the character is not changed.
+The core dialogue loop matches desktop requests in `core/dialogue/speech_intents.py` and dispatches them through the hub.
 
 | say this (EN / ZH / JA) | action |
 |---|---|
@@ -186,7 +157,6 @@ characters) or with a window/screen word; anything about volume or font, and neg
       actions_audit_file: data/audit/actions.jsonl
       state_dir: data/state                      # lights_out.json
     hub:   {enabled: true, port: 12394, heartbeat_s: 15}
-    hands: {enabled: true, url: http://127.0.0.1:12396, timeout_s: 1}
     lights_out:
       enabled: true
       start: "01:00"

@@ -1,15 +1,15 @@
 {
   "date": "2026-12-01",
   "schedule": [
-    {"start": "09:00", "end": "10:00", "title": "Analog Circuits lecture", "location": "Engineering Building, Room 2.14"},
-    {"start": "14:00", "end": "15:00", "title": "Western Philosophy seminar", "location": "Arts Building, Room 1.03"}
+    {"start": "09:00", "end": "10:00", "title": "Linear Algebra lecture", "location": "Engineering Building, Room 2.14"},
+    {"start": "14:00", "end": "15:00", "title": "English Literature seminar", "location": "Arts Building, Room 1.03"}
   ],
   "open_tasks": [
-    {"title": "Analog Circuits problem sheet 5 (op-amp feedback)", "due": "2026-12-03", "course": "Analog Circuits"},
-    {"title": "Read Descartes, Meditations I-II", "due": "2026-12-02", "course": "Western Philosophy"}
+    {"title": "Linear Algebra problem sheet 5 (eigenvectors)", "due": "2026-12-03", "course": "Linear Algebra"},
+    {"title": "Read chapters 1-3 of the set novel", "due": "2026-12-02", "course": "English Literature"}
   ],
   "completed_tasks": [
-    {"title": "Review lecture 8 notes", "course": "Analog Circuits"}
+    {"title": "Review lecture 8 notes", "course": "Linear Algebra"}
   ],
   "notes": [
     "Wants to be in bed before midnight this week."

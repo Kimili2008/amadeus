@@ -25,6 +25,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     private var pushPending = false
     private var refreshTimer: Timer?
     private var permsTimer: Timer?
+    private var lookTimer: Timer?
 
     // MARK: lifecycle
 
@@ -35,7 +36,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         buildMainMenu()
 
         companion = CompanionController()
-        companion.onChange = { [weak self] in self?.statePush(); self?.call.presenceChanged(); self?.lock.windowChanged() }
+        companion.onChange = { [weak self] in self?.statePush(); self?.call.presenceChanged(); self?.lock.windowChanged(); self?.raiseChrome() }
         companion.onPageCommand = { [weak self] cmd, body in self?.handlePageCommand(cmd, body) }
         companion.onPageLoad = { [weak self] in self?.lock.pageLoaded() }
         companion.clickThrough = settings.startClickThrough
@@ -49,7 +50,14 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         applyLevel()
 
         dimmer.onChange = { [weak self] in self?.applyLevel(); self?.statePush() }
-        status = StatusMenuController(handler: self)
+        status = StatusMenuController(state: { [unowned self] in self.statusMenuState() },
+                                      perform: { [weak self] cmd, body in self?.command(cmd, body) })
+        // AMA-140: while the menu is open it handles the shortcuts itself, so a hotkey never fires twice.
+        // (Hotkey recording has already unregistered them and registers them again when it ends.)
+        status.onOpenChange = { [weak self] open in
+            guard let self, self.recording == nil else { return }
+            if open { HotkeyManager.shared.unregisterAll() } else { HotkeyManager.shared.registerAll() }
+        }
         supervisor.onChange = { [weak self] in
             guard let self else { return }
             self.status.setError(self.supervisor.anyError)
@@ -85,7 +93,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ n: Notification) {
-        Log.info("terminating: stopping owned children (attached units and Hammerspoon are left running)")
+        Log.info("terminating: stopping owned children (attached units are left running)")
         HotkeyManager.shared.unregisterAll()
         hub.stop()
         supervisor.shutdown()
@@ -100,7 +108,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     }
 
     // MARK: debug URL hooks (testing only; ignored unless `defaults write com.kimi.amadeus debugHooks -bool true`)
-    //   amadeus://menu | amadeus://probe | amadeus://perm | amadeus://miniProbe | amadeus://miniToggle | amadeus://callSim | amadeus://callTest | amadeus://<ui command>?on=1&level=40&section=2&seconds=60&unit=olv
+    //   amadeus://menu | amadeus://probe | amadeus://perm | amadeus://miniProbe | amadeus://miniToggle | amadeus://callSim | amadeus://callTest | amadeus://<ui command>?on=1&level=40&section=2&seconds=60&unit=core
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "amadeus" { debugHook(url) }
@@ -191,11 +199,16 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
             MainActor.assumeIsolated {
                 self.pushPending = false
                 let s = self.state()
-                self.status.push(s)
                 if let w = self.settingsWin, w.isVisible { w.push(s) }
                 if let w = self.permsWin, w.isVisible { w.push(s) }
             }
         }
+    }
+
+    private func statusMenuState() -> StatusMenuState {
+        StatusMenuState(core: supervisor.core.state, micLive: companion.micLive,
+                        windowShown: companion.isVisible && !(companion.miniOn || companion.widget.on),
+                        muteKey: settings.hotkey(.mute), showHideKey: settings.hotkey(.showHide))
     }
 
     func state() -> [String: Any] {
@@ -225,13 +238,12 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
             "bundleId": Bundle.main.bundleIdentifier ?? "com.kimi.amadeus",
             "logDir": "~/Library/Logs/Amadeus",
             "services": supervisor.units.map { $0.json() },
-            "launcher": supervisor.launcherJSON(),
             "mic": ["live": companion.micLive ?? false, "known": micKnown],
             "dim": ["on": dimmer.isOn, "level": dimmer.isOn ? dimmer.level : settings.dimLevel],
             "clickThrough": companion.clickThrough,
             "onTop": settings.alwaysOnTop,
             "visible": companion.isVisible,
-            "mini": companion.miniOn,   // MINIFIX: the menu's SHOW / HIDE row reads RESTORE WINDOW in mini
+            "mini": companion.miniOn || companion.widget.on,   // MINIFIX: the menu's SHOW / HIDE row reads RESTORE WINDOW in mini
             "devMode": settings.devMode,
             "idleSeconds": settings.idleIntervalSeconds,
             "proactive": settings.proactiveSpeak,
@@ -250,7 +262,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     /// MINIFIX: show / hide hotkey and status menu row. Visible in mini: back to the big window (the restore bar is
     /// gone). Otherwise show / hide as before.
     private func showHideOrRestore() {
-        if companion.isVisible && companion.miniOn { companion.restoreBigWindow() } else { companion.toggleVisible() }
+        if companion.isVisible && (companion.miniOn || companion.widget.on) { companion.restoreBigWindow() } else { companion.toggleVisible() }
     }
 
     // MARK: JS -> native
@@ -261,20 +273,15 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
         let wv = message.webView
         if cmd == "ready" {
-            if wv === status.webView { status.loaded = true }
-            if let w = settingsWin, wv === w.webView { w.loaded = true }
+            if let w = settingsWin, wv === w.webView { w.loaded = true; w.syncLook() }
             if let w = permsWin, wv === w.webView { w.loaded = true }
             statePush()
             return
         }
-        if cmd == "resize", wv === status.webView, let h = body["h"] as? Double {
-            status.setHeight(CGFloat(h) + 0); return
-        }
-        if cmd == "closeMenu" { status.close(); return }
         if cmd == "closeWindow" || cmd == "minimize" {
             for w in [settingsWin, permsWin].compactMap({ $0 }) where wv === w.webView {
                 if cmd == "minimize" { w.window.miniaturize(nil) } else {
-                    if w === settingsWin { cancelRecording(); call.stopPreview() }
+                    if w === settingsWin { settingsClosed() }
                     if w === permsWin { permsTimer?.invalidate(); if !settings.permissionsDone && Permissions.mic == "granted" { settings.permissionsDone = true; companion.show() } }
                     w.close()
                 }
@@ -306,7 +313,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         case "onTop": settings.alwaysOnTop = flag(body, settings.alwaysOnTop); applyLevel()
         case "showHide":
             if let on = body["on"] as? Bool { on ? companion.show() : companion.hide() } else { showHideOrRestore() }
-        case "settings": status.close(); showSettings(section: body["section"] as? Int)
+        case "settings": showSettings(section: body["section"] as? Int)
         case "showLogs": showLogs()
         case "revealLogs": showLogs()
         case "quit": NSApp.terminate(nil)
@@ -321,7 +328,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
             if let s = body["seconds"] as? Double {
                 settings.idleIntervalSeconds = Int(s)
                 companion.applyIdleNow()
-                Log.info("idle interval = \(settings.idleIntervalSeconds) s (OLV proactiveSpeakSettings; applies on next companion reload)")
+                Log.info("idle interval = \(settings.idleIntervalSeconds) s")
             }
         case "proactive":
             settings.proactiveSpeak = flag(body, settings.proactiveSpeak)
@@ -380,7 +387,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         statePush()
     }
 
-    /// Hooks posted by OLV's own page via window.webkit.messageHandlers.amadeus.
+    /// Hooks posted by the companion page via window.webkit.messageHandlers.amadeus.
     private func handlePageCommand(_ cmd: String, _ body: [String: Any]) {
         switch cmd {
         case "clickThrough": companion.clickThrough = flag(body, companion.clickThrough)
@@ -436,6 +443,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         if kind == "lock_card" { lock.openCard(reason: body["reason"] as? String ?? "user", show: body["show"] as? String); return }
         if kind == "lock_voice_confirm" { lock.voiceConfirm(seconds: (body["seconds"] as? NSNumber)?.intValue ?? 5); return }
         if kind == "lock_voice_cancel" { lock.voiceCancel(); return }
+        if kind == "idle_held" { call.proactiveSuppressed(pageMini: false); return }
         if kind == "study" {
             if body["replay"] as? Bool == true { return }
             FocusShortcut.shared.offerIfMissing(reason: (body["op"] as? String) ?? "study")
@@ -463,12 +471,41 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
 
     func showSettings(section: Int? = nil) {
         if settingsWin == nil {
-            settingsWin = LocalPageWindowController(page: "settings.html", size: NSSize(width: 900, height: 640), autosave: "AmadeusSettings", handler: self)
+            settingsWin = LocalPageWindowController(page: "settings.html", size: NSSize(width: 900, height: 640), plainSize: NSSize(width: 760, height: 580),
+                                                    look: settingsLook(), autosave: "AmadeusSettings", handler: self)
+            settingsWin?.onClose = { [weak self] in self?.settingsClosed() }
         }
+        settingsWin?.setLook(settingsLook())
         raiseChrome()
+        lookTimer?.invalidate()
+        lookTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkSettingsLook() }
+        }
         settingsWin?.show()
         if let s = section { settingsWin?.js("window.amadeusSection && window.amadeusSection(\(s))") }
         statePush()
+    }
+
+    /// Retro while a plugin interface is in use, whichever plugin it is. Read from disk: the core may be down.
+    private func settingsLook() -> PageLook {
+        AppPaths.pluginShellInUse(file: AppPaths.current.uiShellFile) ? .retro : .plain
+    }
+
+    /// Once a second while Settings is open (the core replaces the file, so a watch on it would go stale).
+    private func checkSettingsLook() {
+        guard let w = settingsWin, w.isVisible || w.window.isMiniaturized else { return }
+        let look = settingsLook()
+        // the style of a window in the Dock is left alone until it is back
+        guard look != w.look, !w.window.isMiniaturized else { return }
+        Log.info("settings: look = \(look.rawValue)")
+        w.setLook(look)
+        raiseChrome()
+    }
+
+    private func settingsClosed() {
+        lookTimer?.invalidate(); lookTimer = nil
+        cancelRecording()
+        call.stopPreview()
     }
 
     func showPermissions() {
@@ -502,7 +539,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
         a.messageText = "Web Inspector"
-        a.informativeText = "The companion web view is inspectable.\n\nSafari ▸ Settings ▸ Advanced ▸ “Show features for web developers”, then Develop ▸ (this Mac) ▸ Amadeus ▸ localhost.\n\nThe settings/menu pages are inspectable too."
+        a.informativeText = "The companion web view is inspectable.\n\nSafari ▸ Settings ▸ Advanced ▸ “Show features for web developers”, then Develop ▸ (this Mac) ▸ Amadeus ▸ localhost.\n\nThe settings page is inspectable too."
         a.runModal()
     }
 

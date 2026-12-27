@@ -88,10 +88,8 @@
       version: "1.0.0", build: "2026.12.03", bundleId: "com.kimi.amadeus",
       logDir: "~/Library/Logs/Amadeus",
       services: [
-        { id: "olv", name: "OLV", port: 12393, state: "running", owned: true, pid: 48211, uptime: 8040, restarts: 0, supervise: true, detail: "" },
         err ? { id: "core", name: "CORE", port: 12394, state: "error", owned: true, pid: null, uptime: null, restarts: 3, supervise: true, detail: "exit 1", errText: "piper_tts not found.\nRestarted 3× in 10 min, then gave up." }
             : { id: "core", name: "CORE", port: 12394, state: "running", owned: true, pid: 48207, uptime: 8040, restarts: 0, supervise: true, detail: "" },
-        { id: "hands", name: "HANDS", port: 12396, state: "attached", owned: false, pid: 901, uptime: 2460, restarts: 0, supervise: true, detail: "Hammerspoon" },
       ],
       launcher: { pid: 48190, running: true, script: "~/Developer/kurisu-tts/start-all.sh" },
       mic: { live: true, known: true },

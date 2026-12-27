@@ -51,7 +51,8 @@ def test_audit_night_call_events(tmp_path, log, clock):
 def test_notes_follow_persona_rules():
     for note in (NIGHT_NOTE_1, NIGHT_NOTE_2):
         assert note.isascii()
-        assert "||EN||" in note and "Japanese" in note
-        assert "Kimi" not in note
+        # LANG: no fixed language in the note; the voice / subtitle setting decides (system rules of the turn)
+        assert "||EN||" not in note and "Japanese" not in note and "voice and subtitle languages" in note
+        assert "The user" not in note
         assert "Never use the user's name" in note
         assert "timers" in note and "the system" in note

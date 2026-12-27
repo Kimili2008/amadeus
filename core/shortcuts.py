@@ -1,4 +1,4 @@
-"""AMA-22 M1: run Kimi's macOS Shortcuts with a hard timeout.
+"""AMA-22 M1: run the user's macOS Shortcuts with a hard timeout.
 
 `/usr/bin/shortcuts run "<name>"` is started in its own session (= own process group), so a
 hanging shortcut and everything it spawned can be killed together: SIGTERM to the group,

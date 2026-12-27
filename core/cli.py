@@ -13,24 +13,29 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from core.actions import HUD_STATES, MOTIONS, Action, ActionDispatcher, ActionTarget
 from core.agenda import calendar_from_config, register_agenda
 from core.app import FROM_CONFIG, Runtime, build_dispatcher, build_pipeline
-from core.hands import HandsClient
 from core.hub import Hub, post_to_hub
 from core.clock import Clock, FakeClock, SystemClock
 from core.config import DEFAULT_CONFIG_PATH, AmadeusConfig, load_config
 from core.corelog import core_log
 from core.debounce import Debouncer
+from core.dialogue.service import build_dialogue_service, plugin_manager
+from core.hub_auth import HubAuth, read_token
+from core.onboarding import Onboarding
+from core.plugins.api import PluginApi
+from core.plugins.loader import default_pipeline_persona
+from core.voice.service import build_voice_service
+from core.voice_bridge import VoiceBridge
 from core.events import CalendarPoller, CalendarSource, Event, StubCalendar, TimerSource, UserSpeechSource
 from core.llm.base import ChatMessage, LLMClient
 from core.llm.factory import ConfigError, build_llm, is_placeholder, load_llm_config
 from core.llm.fake import FakeLLM
-from core.tts_switch import TTSSwitchError, switch_tts
-from core.persona import load_persona, render_olv_prompt, write_olv_prompt
+from core.persona import load_persona, render_prompt, write_prompt
 from core.mac_sources import FrontAppSource, IdleSource
-from core.olv_sink import OLVSink
 from core.hud import HudController
 from core.lights_out import LightsOutPolicy, speech_action_route
 from core.phone import PhoneCallCoordinator
@@ -69,7 +74,7 @@ def _simulation_config(cfg: AmadeusConfig, data_dir: Path) -> AmadeusConfig:
             "audit_file": str(data_dir / "audit" / "llm_usage.jsonl"),
             "actions_audit_file": str(data_dir / "audit" / "actions.jsonl"),
             "state_dir": str(data_dir / "state"),
-            "persona_dir": str(cfg.resolve(cfg.paths.persona_dir)),
+            "persona_dir": str(cfg.resolve(cfg.paths.persona_dir)) if cfg.paths.persona_dir else None,
         }
     )
     return cfg.model_copy(update={"paths": paths})
@@ -181,7 +186,7 @@ def cmd_run(
     sink: OutputSink | None = None,
     llm: LLMClient | None = None,
 ) -> int:
-    """Live loop: real clock, macOS activity sources, output to OLV (or the console)."""
+    """Live loop: real clock, macOS activity sources, output to core voice (or the console)."""
     cfg = load_config(args.config)
     # COREHEALTH: output also to data/logs/core.log (rotating); `kill -USR1 <pid>` dumps all stacks there.
     with core_log(cfg.resolve(cfg.paths.log_dir)):
@@ -203,38 +208,60 @@ def _run(
                 print(f"error: {exc}", file=sys.stderr)
                 return 2
     if sink is None:
-        if args.console:
-            sink = ConsoleSink()
-        else:
-            olv = OLVSink(cfg.olv.url, timeout_s=cfg.olv.timeout_s, busy_wait_s=cfg.olv.busy_wait_s)
-            st = olv.status()
-            if not st.reachable:
-                print(f"warning: OLV bridge not reachable at {cfg.olv.url} ({st.error}); lines will be logged as sink_error")
-            elif st.clients == 0:
-                print("warning: no browser connected to OLV yet; open the web UI")
-            else:
-                print(f"OLV bridge OK ({st.clients} client(s))")
-            sink = olv
-    hub, hands = start_action_targets(cfg)
-    targets: list[ActionTarget] = [t for t in (hub, hands) if t is not None]
+        sink = ConsoleSink()
+    from core import language, tone
+
+    tone.configure(cfg.resolve(cfg.paths.state_dir) / "tone.json")
+    # LANG: voice / subtitle language (the app pushes its setting; the last value is kept here across restarts)
+    prefs = language.configure(cfg.resolve(cfg.paths.state_dir) / "language.json")
+    print(f"lang: voice {prefs.voice}, subtitle {prefs.subtitle}")
+    voice_sink = None
+    if not args.console:
+        from core.voice.say import VoiceSink
+
+        sink = voice_sink = VoiceSink(sink)
+    hub = start_hub(cfg)
+    screen = None
+    targets: list[ActionTarget] = [hub] if hub is not None else []
+    if sys.platform == "darwin":
+        from core.desktop_actions import DesktopActions
+
+        targets.append(DesktopActions())
     dispatcher = build_dispatcher(cfg, clock, targets)
-    if hub is not None and hands is not None:
-        _clear_hands_on_dismiss(hub, build_dispatcher(cfg, clock, [hands]))
     try:
         calendar = calendar_from_config(cfg)  # one instance: reminders, proactive context, /context/today
-        pipeline = build_pipeline(cfg, llm, clock, sink, dispatcher=dispatcher, calendar=calendar)
+        plugins = plugin_manager(cfg, lambda: True, print)  # the dialogue service sets when a switch may happen
+        pipeline = build_pipeline(cfg, llm, clock, sink, dispatcher=dispatcher, calendar=calendar, plugins=plugins)
         if args.dnd:
             pipeline.gatekeeper.state.manual_dnd = True
         if sources is None:
             sources = build_live_sources(cfg, clock, calendar=calendar)
         if hub is not None:
+            Onboarding.from_config(cfg).register(hub)  # /settings/onboarding; looks for earlier use before the rest writes files
             register_agenda(hub, cfg, calendar, clock)  # AMA-20: GET /context/today, POST /task/done
-        phone, lights = wire_features(cfg, clock, pipeline, dispatcher, hub, sources)
+        phone, lights = wire_features(cfg, clock, pipeline, dispatcher, hub, sources, plugins)
         if hub is not None:
             HudController(hub, dispatcher).register(hub)  # #4 summon HUD + test motions (trigger only)
-            wire_study_and_search(cfg, clock, pipeline, dispatcher, hub, sink)  # AMA-22 M1
+            study = wire_study_and_search(cfg, clock, pipeline, dispatcher, hub, sink)  # AMA-22 M1
+            wire_briefing(cfg, clock, calendar, getattr(study, "lock_flow", None))  # BRIEF13 daily briefing call
+            flow = None
             if cfg.memory.enabled:  # MEM phase A: long-term memory (data/memory, gitignored)
-                wire_memory(cfg, clock, llm, dispatcher, hub)
+                flow = wire_memory(cfg, clock, llm, dispatcher, hub)
+            # CORE83S3: start_study_lock -> LockFlow; fixed lines (memory outcome) through the raw sink.
+            screen = wire_screen(cfg, clock, dispatcher, hub, study)  # SCREEN: Freefall sidecar (started on first task)
+            dialogue = build_dialogue_service(cfg, clock, hub, dispatcher, memory=flow,
+                                              lock=getattr(study, "lock_flow", None),
+                                              speak=getattr(study, "raw_speak", None), screen=screen,
+                                              plugins=plugins).register(hub)  # fmt: skip
+            PluginApi.from_config(cfg, plugins).register(hub)  # /plugins/*, /plugin-assets/*
+            ask = wire_select_ask(cfg, clock, hub, dialogue, screen)  # SELECT-ASK: /api/select-ask/*, /api/stuck-points
+            wire_review_cards(cfg, clock, hub, study, dialogue, ask)  # REVIEW CARDS: /api/review/*
+            bridge = VoiceBridge().register(hub)  # UI84S2: /voice/state, /voice/asr, /voice/mic, /formula -> SSE
+            vsvc = build_voice_service(cfg, hub, relay=bridge, dialogue=dialogue, warm=True,
+                                       sink=voice_sink)  # V85S1: bind the sink to the core voice
+            if ask is not None:  # SELECT-ASK V2: an answer asked for by voice is spoken by the core voice
+                ask.bind_voice(getattr(vsvc, "streamer", None), getattr(dialogue, "loop", None))
+            wire_speculative(screen, bridge, vsvc)  # NATIVE2: partial transcripts -> screen precheck(partial)
         debouncer = Debouncer(clock, window_s=cfg.debounce.window_s, max_wait_s=cfg.debounce.max_wait_s)
         runtime = Runtime([*sources, lights, phone], debouncer, pipeline, after_batch=[lights.after_batch])
         names = ", ".join(type(s).__name__ for s in sources) or "none"
@@ -251,30 +278,124 @@ def _run(
         except KeyboardInterrupt:
             print("stopped")
     finally:
+        if screen is not None:
+            screen.shutdown()  # SCREEN: kill the sidecar process group with the core
+        from core.llm.providers.local_worker import shutdown_all
+
+        shutdown_all()  # the teaching CLIs (also at exit; their guard ends them when the core is killed)
         if hub is not None:
             hub.stop()
     return 0
 
 
+def wire_speculative(screen: Any, bridge: Any, voice: Any) -> Any:
+    """NATIVE2: partial ASR transcripts (the /voice/asr relay) feed the screen Decider's pre-check, debounced.
+    Safe when screen control is off (the feed checks on every partial) or there is no screen at all."""
+    if screen is None or not hasattr(screen, "speculative_feed"):
+        return None
+    feed = screen.speculative_feed()
+    if bridge is not None and hasattr(bridge, "add_transcript_sink"):
+        bridge.add_transcript_sink(feed.feed)
+    if voice is not None and hasattr(voice, "on_transcript"):
+        voice.on_transcript = feed.feed
+    return feed
+
+
+def wire_select_ask(cfg: AmadeusConfig, clock: Clock, hub: Hub, dialogue: Any, screen: Any) -> Any:
+    """SELECT-ASK: drag a box on the screen and ask about it (core/select_ask.py)."""
+    from core.select_ask import install
+
+    try:
+        return install(cfg, clock, hub, dialogue, screen)
+    except Exception as exc:  # noqa: BLE001 - never stops the core
+        print(f"select ask: not set up ({type(exc).__name__})")
+        return None
+
+
+def wire_review_cards(cfg: AmadeusConfig, clock: Clock, hub: Hub, study: Any, dialogue: Any, ask: Any = None) -> Any:
+    """REVIEW CARDS: spaced repetition of stuck points, problems, board steps and Anki cards (core/review_cards.py), and the curriculum topic
+    of each of them, of the saved questions (`ask`) and of the study sessions (core/topic_links.py)."""
+    from core.anki_routes import AnkiImportRoutes, AnkiRoutes
+    from core.review_cards import ReviewCards
+    from core.stuck_points import StuckPointStore
+
+    points = StuckPointStore(cfg.resolve(cfg.select_ask.stuck_points_path))
+    state_dir = cfg.resolve(cfg.paths.state_dir)
+    anki = AnkiRoutes(state_dir).register(hub)
+    room, curriculum = getattr(study, "room", None), getattr(dialogue, "curriculum", None)
+    cards = ReviewCards(state_dir, points, clock, on_save=anki.request_auto_sync, room=room, curriculum=curriculum,
+                        boards=getattr(getattr(dialogue, "board", None), "store", None))  # fmt: skip
+    AnkiImportRoutes(cards, state_dir).register(hub)
+    if curriculum is not None:
+        links = wire_topic_links(state_dir / "topic_links.json", hub, cards, room, dialogue)
+        for part in (cards, room, ask):
+            if part is not None:
+                part.links = links
+        links.start()
+    return cards.register(hub)
+
+
+def wire_topic_links(path: Path, hub: Hub, cards: Any, room: Any, dialogue: Any) -> Any:
+    """TOPIC LINKS: the chat model finds the topic of a record in the background, while no dialogue turn runs."""
+    from core.topic_links import TopicLinks, of_card, of_point, of_session
+
+    def records() -> list[dict[str, Any]]:
+        sessions = room.sessions.list() if room is not None else []
+        return [*(of_point(p) for p in cards.points.list() if p.get("id")), *(of_card(c) for c in cards.store.list() if c.get("ref")),
+                *(of_session(s) for s in sessions if s.get("id"))]  # fmt: skip
+
+    def loop() -> Any:
+        return getattr(dialogue, "loop", None)
+
+    def usage(*call: Any) -> None:
+        if sink := getattr(loop(), "usage_sink", None):
+            sink(*call)
+
+    def active() -> str | None:
+        now = room.active() if room is not None else None
+        return ((now or {}).get("topic") or {}).get("curriculum_id")
+
+    return TopicLinks(path, cards.curriculum.store, records, llm=lambda: getattr(loop(), "llm", None), idle=dialogue.is_idle, usage=usage,
+                      active=active, publish=hub.publish)  # fmt: skip
+
+
+def wire_screen(cfg: AmadeusConfig, clock: Clock, dispatcher: ActionDispatcher, hub: Hub, study: Any) -> Any:
+    """SCREEN: screen control (core/screen.py). Nothing is started until the first screen task."""
+    from core.screen import build_screen
+
+    try:
+        return build_screen(cfg, audit=dispatcher.audit, clock=clock, lock=getattr(study, "lock_flow", None), hub=hub,
+                            speak=getattr(study, "raw_speak", None), state_dir=cfg.resolve(cfg.paths.state_dir),
+                            base_dir=cfg.base_dir, log_dir=cfg.resolve(cfg.paths.log_dir))  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - screen control never stops the core
+        print(f"screen: not set up ({type(exc).__name__})")
+        return None
+
+
 def wire_features(
     cfg: AmadeusConfig, clock: Clock, pipeline: Pipeline, dispatcher: ActionDispatcher,
-    hub: Hub | None, sources: list[Any],
+    hub: Hub | None, sources: list[Any], plugins: Any = None,
 ) -> tuple[PhoneCallCoordinator, LightsOutPolicy]:  # fmt: skip
-    """Phone calls (#8) wrap the pipeline's sink; lights out (#11) reads the IdleSource's away flag."""
+    """Phone calls (#8) wrap the pipeline's sink; lights out (#11) reads the IdleSource's away flag. Both need an active
+    plugin that may do so (`plugins`; None = no limit): without one nobody rings, nudges or turns the screen off."""
+
+    def may(capability: str) -> bool:
+        return plugins is None or plugins.allowed(capability)
+
     phone = PhoneCallCoordinator(
         pipeline.sink, hub, dispatcher, pipeline.log, clock, cfg.tz,
-        timeout_s=cfg.phone.ring_timeout_s, enabled=cfg.phone.enabled,
+        timeout_s=cfg.phone.ring_timeout_s, enabled=cfg.phone.enabled, allowed=lambda: may("calls"),
     )  # fmt: skip
     pipeline.sink = phone
     idle = next((s for s in sources if isinstance(s, IdleSource)), None)
     lights = LightsOutPolicy(
         cfg.lights_out, pipeline.gatekeeper, dispatcher, clock, cfg.tz,
-        is_active=(lambda: not idle.away) if idle is not None else None,
+        is_active=(lambda: not idle.away) if idle is not None else None, allowed=lambda: may("idle_opener"),
     )  # fmt: skip
     if hub is not None:
         phone.register(hub)
         lights.register(hub)
-        hub.on("intent/action", speech_action_route(dispatcher))  # spoken requests via the OLV bridge
+        hub.on("intent/action", speech_action_route(dispatcher))  # spoken window actions
     return phone, lights
 
 
@@ -284,7 +405,7 @@ def wire_study_and_search(
     """AMA-22 M1: POST /study/{enter,exit,sleep}, GET /study/status, GET /search?q=.
 
     The window shrink goes to the hub only (Amadeus.app resizes its companion window); a
-    failed shortcut is said through the raw sink (not the Gatekeeper: it answers Kimi)."""
+    failed shortcut is said through the raw sink (not the Gatekeeper: it answers the user)."""
     st = cfg.study
     names = tuple(n for n in (st.shortcuts.bundled, st.shortcuts.study, st.shortcuts.exit, st.shortcuts.sleep) if n)
     runner = ShortcutRunner(names, timeout_s=st.timeout_s, kill_grace_s=st.kill_grace_s, shortcuts_bin=st.shortcuts_bin)
@@ -308,13 +429,34 @@ def wire_study_and_search(
     study.register(hub)
     # LOCK1: the study lock card (Amadeus.app + root helper); fixed lines go through the raw sink like
     # the study failure lines, the SSE hints (lock_card, lock_voice_confirm, ...) straight to the hub.
-    LockFlow(study, dispatcher.audit, clock, cfg.tz, broadcast=hub.broadcast, speak=speak).register(hub)
+    from core.lock import LockHelperClient
+    from core.stuck_points import StuckPointStore
+    from core.study_room import StudyRoom
+
+    lock = LockFlow(study, dispatcher.audit, clock, cfg.tz, broadcast=hub.broadcast, speak=speak, helper=LockHelperClient(),
+                    blocklist_paths=[Path(cfg.screen.blocklist_file).expanduser(),
+                                     Path.home() / "Developer" / "amadeus-app" / "blocklist.yaml"])  # fmt: skip
+    lock.register(hub)
+    StudyRoom(study, lock, cfg.resolve(cfg.paths.state_dir), StuckPointStore(cfg.resolve(cfg.select_ask.stuck_points_path)),
+              publish=hub.publish).register(hub)  # fmt: skip
+    # CORE83S3: the core dialogue's start_study_lock tool and fixed lines use this flow and sink.
+    study.lock_flow, study.raw_speak = lock, speak  # type: ignore[attr-defined]
     if study.mode != "off":
         print(f"Study state restored: {study.mode} (proactive speech blocked by Focus)")
     if cfg.search.enabled:
         SearchService(timeout_s=cfg.search.timeout_s, max_results=cfg.search.max_results,
                       cache_ttl_s=cfg.search.cache_ttl_s).register(hub)  # fmt: skip
     return study
+
+
+def wire_briefing(cfg: AmadeusConfig, clock: Clock, calendar: CalendarSource | None, lock: Any) -> None:
+    """BRIEF13: the daily briefing call's note (calendar, today.json, memory plans) is built at answer time."""
+    if lock is None:
+        return
+    from core.briefing import Briefing
+
+    lock.briefing = Briefing(clock=clock, tz=cfg.tz, calendar=calendar,
+                             today_file=cfg.resolve(cfg.paths.today_file), memory_root=memory_dir(cfg))  # fmt: skip
 
 
 def wire_memory(cfg: AmadeusConfig, clock: Clock, llm: LLMClient, dispatcher: ActionDispatcher, hub: Hub) -> MemoryFlow:
@@ -327,37 +469,28 @@ def wire_memory(cfg: AmadeusConfig, clock: Clock, llm: LLMClient, dispatcher: Ac
     return flow
 
 
-def start_action_targets(cfg: AmadeusConfig) -> tuple[Hub | None, HandsClient | None]:
-    """Start the hub (if enabled and the port is free) and build the hands client (if enabled)."""
+def hub_token_file(cfg: AmadeusConfig) -> Path:
+    return Path(cfg.hub.token_file).expanduser() if cfg.hub.token_file else cfg.resolve(cfg.paths.state_dir) / "hub-token"
+
+
+def start_hub(cfg: AmadeusConfig) -> Hub | None:
     hub: Hub | None = None
     if cfg.hub.enabled:
         try:
-            hub = Hub(cfg.hub.port, heartbeat_s=cfg.hub.heartbeat_s).start()
+            auth = HubAuth(mode=cfg.hub.client_auth)
+            hub = Hub(cfg.hub.port, heartbeat_s=cfg.hub.heartbeat_s, auth=auth).start()
+            # after the bind: a second core that does not get the port must not replace the secret of the first
+            try:
+                auth.write(hub_token_file(cfg))
+            except OSError as exc:
+                print(f"warning: hub token not written ({type(exc).__name__}); only /ui pages can call the hub")
             print(f"Hub listening on {hub.url} (SSE /events, state /state)")
+            if cfg.ui.renderer == "app":  # UI84S1 gate: serve the bundled app
+                hub.serve_ui(cfg.resolve(cfg.ui.bundle_dir))
+                print(f"UI: app-native bundle at {hub.url}/ui/")
         except OSError as exc:
             print(f"warning: hub disabled, cannot bind 127.0.0.1:{cfg.hub.port} ({type(exc).__name__}: {exc})")
-    hands: HandsClient | None = None
-    if cfg.hands.enabled:
-        hands = HandsClient(cfg.hands.url, timeout_s=cfg.hands.timeout_s)
-        info = hands.ping()
-        if info:
-            print(f"Hands OK ({cfg.hands.url}, version {info.get('version')})")
-        else:
-            print(f"warning: hands not reachable at {cfg.hands.url}; actions for it will be logged as hands_unavailable")
-    return hub, hands
-
-
-def _clear_hands_on_dismiss(hub: Hub, hands_only: ActionDispatcher) -> None:
-    """When the browser dismisses the overlay, clear the Hammerspoon overlay too (in the background,
-    so the hub reply never waits on Hammerspoon). Requests from hands itself carry source=hands."""
-
-    def on_clear(body: dict[str, Any]) -> dict[str, Any]:
-        if body.get("source") != "hands":
-            action = Action("clear_overlay", source="policy", note="overlay dismissed via hub")
-            threading.Thread(target=hands_only.dispatch, args=(action,), daemon=True).start()
-        return {}
-
-    hub.on("overlay/clear", on_clear)
+    return hub
 
 
 def cmd_trigger(args: argparse.Namespace) -> int:
@@ -376,40 +509,15 @@ def cmd_trigger(args: argparse.Namespace) -> int:
         route, body = "debug/window", {"op": "dismiss"}
     else:
         route, body = "debug/lights", {"step": args.step if args.step == "clear" else int(args.step)}
+    # the secret goes to this Mac only, whatever --hub-url says
+    token = read_token(hub_token_file(cfg)) if urlsplit(base).hostname in ("127.0.0.1", "localhost") else None
     try:
-        code, payload = post_to_hub(base, route, body)
+        code, payload = post_to_hub(base, route, body, token=token)
     except OSError as exc:
         print(f"error: hub not reachable at {base} ({type(exc).__name__}); is `amadeus run` running?", file=sys.stderr)
         return 1
     print(f"HTTP {code} {json.dumps(payload, ensure_ascii=False)}")
     return 0 if 200 <= code < 300 else 1
-
-
-def cmd_tts_use(args: argparse.Namespace) -> int:
-    """Rewrite only the tts_config block of OLV's conf.yaml (and the Kurisu character file if it has one)."""
-    cfg = load_config(args.config)
-    backend = args.backend or cfg.tts.backend
-    olv_dir = Path(args.olv_dir or cfg.tts.olv_dir).expanduser()
-    targets = [olv_dir / "conf.yaml"]
-    char_file = olv_dir / "characters" / "amadeus_kurisu.yaml"
-    if char_file.exists() and "tts_config:" in char_file.read_text(encoding="utf-8"):
-        targets.append(char_file)  # a character-level tts_config would override conf.yaml
-    if not targets[0].exists():
-        print(f"error: {targets[0]} not found (set tts.olv_dir or pass --olv-dir)", file=sys.stderr)
-        return 2
-    try:
-        for path in targets:
-            r = switch_tts(path, cfg.tts, backend)
-            print(f"{path}: tts_model={r.engine} {r.changed} (backup: {r.backup.name})")
-    except TTSSwitchError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    if backend == "api" and not os.environ.get(cfg.tts.api.api_key_env):
-        print(f"warning: environment variable {cfg.tts.api.api_key_env} is not set in this shell")
-    if backend == "local":
-        print("note: the local TTS server must be running (kurisu-tts/start-all.sh starts it when tts_model is local)")
-    print("Restart OLV to apply.")
-    return 0
 
 
 def _local(dt: datetime, cfg: AmadeusConfig) -> str:
@@ -426,7 +534,8 @@ def cmd_check_config(args: argparse.Namespace) -> int:
         print(f"amadeus.yaml INVALID: {exc}")
         return 1
     try:
-        persona = load_persona(cfg.resolve(cfg.paths.persona_dir))
+        folder = cfg.paths.persona_dir
+        persona = load_persona(cfg.resolve(folder)) if folder else default_pipeline_persona(cfg)
         validator = OutputValidator(persona.meta.emotion_tags, max_sentences=cfg.validation.max_sentences)
         bad = [s.id for s in persona.few_shots if not validator.validate(s.assistant_turn()).ok]
         if bad:
@@ -442,12 +551,6 @@ def cmd_check_config(args: argparse.Namespace) -> int:
             warnings.append(f"model id for '{llm_cfg.active}' is a placeholder; pin it before real use")
         if not os.environ.get(active.key_env):
             warnings.append(f"environment variable {active.key_env} is not set")
-        if getattr(args, "olv", False):
-            st = OLVSink(cfg.olv.url, timeout_s=5).status()
-            if st.reachable:
-                print(f"olv bridge OK ({cfg.olv.url}, clients={st.clients}, busy={st.busy})")
-            else:
-                warnings.append(f"olv bridge not reachable at {cfg.olv.url}: {st.error}")
     except (OSError, ConfigError) as exc:
         problems.append(f"llm.yaml: {exc}")
     for w in warnings:
@@ -459,11 +562,15 @@ def cmd_check_config(args: argparse.Namespace) -> int:
 
 def cmd_render_persona(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
-    persona = load_persona(cfg.resolve(cfg.paths.persona_dir))
+    folder = args.persona_dir or (cfg.resolve(cfg.paths.persona_dir) if cfg.paths.persona_dir else None)
+    if folder is None:
+        print("error: no persona folder (pass --persona-dir, or set paths.persona_dir)", file=sys.stderr)
+        return 2
+    persona = load_persona(folder)
     if args.stdout:
-        sys.stdout.write(render_olv_prompt(persona, args.language))
+        sys.stdout.write(render_prompt(persona, args.language))
         return 0
-    path = write_olv_prompt(persona, args.out, args.language)
+    path = write_prompt(persona, args.out, args.language)
     print(f"wrote {path}")
     return 0
 
@@ -480,12 +587,11 @@ def build_parser() -> argparse.ArgumentParser:
     sim.set_defaults(func=cmd_simulate)
 
     chk = sub.add_parser("check-config", help="validate config, persona and LLM settings")
-    chk.add_argument("--olv", action="store_true", help="also check the OLV bridge is reachable")
     chk.set_defaults(func=cmd_check_config)
 
-    run = sub.add_parser("run", help="live loop: macOS activity -> pipeline -> Kurisu in OLV")
+    run = sub.add_parser("run", help="live loop: macOS activity -> pipeline -> voice and page")
     run.add_argument("--llm", choices=["fake", "configured"], default="configured")
-    run.add_argument("--console", action="store_true", help="print lines instead of sending them to OLV")
+    run.add_argument("--console", action="store_true", help="print lines instead of speaking them")
     run.add_argument("--dnd", action="store_true", help="start with manual do-not-disturb on")
     run.add_argument("--max-ticks", type=int, default=None, help=argparse.SUPPRESS)
     run.set_defaults(func=cmd_run)
@@ -507,14 +613,8 @@ def build_parser() -> argparse.ArgumentParser:
     trig_sub.add_parser("dismiss", help="slide the frontmost other window off to the left")
     trig.set_defaults(func=cmd_trigger)
 
-    tts = sub.add_parser("tts", help="choose OLV's TTS backend")
-    tts_sub = tts.add_subparsers(dest="tts_command", required=True)
-    use = tts_sub.add_parser("use", help="switch OLV to local | api | edge (rewrites only tts_config, with a backup)")
-    use.add_argument("backend", nargs="?", choices=["local", "api", "edge"], help="default: tts.backend in amadeus.yaml")
-    use.add_argument("--olv-dir", help="Open-LLM-VTuber directory (default: tts.olv_dir)")
-    use.set_defaults(func=cmd_tts_use)
-
-    ren = sub.add_parser("render-persona", help="regenerate persona/<name>/olv_persona_prompt.txt")
+    ren = sub.add_parser("render-persona", help="regenerate persona/<name>/persona_prompt.txt")
+    ren.add_argument("--persona-dir", help="persona folder (default: paths.persona_dir in amadeus.yaml)")
     ren.add_argument("--out", help="output path (default: inside the persona dir)")
     ren.add_argument("--language", help="override reply_language (default: persona.yaml)")
     ren.add_argument("--stdout", action="store_true")

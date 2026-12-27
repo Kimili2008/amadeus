@@ -3,7 +3,7 @@
 An action is JSON `{"type": str, ...params}` from the LLM (optional `actions` list in its
 output) or from policy code. Unknown types and bad params are dropped and audited, never
 raised. Accepted actions go to every consumer listed for their type ("browser" = the hub's
-SSE clients, "hands" = Hammerspoon).
+SSE clients, "desktop" = native macOS actions).
 """
 
 from __future__ import annotations
@@ -25,18 +25,18 @@ LLM_ALLOWED = frozenset({"dim", "clear_overlay", "notify", "window_self", "dismi
 MAX_LLM_ACTIONS = 3
 
 CONSUMERS: dict[str, tuple[str, ...]] = {
-    "dim": ("browser", "hands"),
-    "clear_overlay": ("browser", "hands"),
-    "crt_off": ("browser", "hands"),
+    "dim": ("browser",),
+    "clear_overlay": ("browser",),
+    "crt_off": ("browser",),
     "phone_ring": ("browser",),
     "phone_missed": ("browser",),
     "phone_end": ("browser",),
-    "notify": ("hands",),
+    "notify": ("desktop",),
     "summon": ("browser",),  # #4 summon HUD (demo/trigger only)
     "motion": ("browser",),  # Live2D test motions (demo/trigger only)
-    "window_self": ("hands", "browser"),  # resize the Amadeus browser window (+ a small gesture)
-    "dismiss_window": ("hands", "browser"),  # slide the frontmost other window off to the left
-    "window_restore": ("hands",),  # bring the last dismissed window back (policy/trigger only)
+    "window_self": ("browser",),  # resize the Amadeus browser window (+ a small gesture)
+    "dismiss_window": ("desktop", "browser"),  # slide the frontmost other window off to the left
+    "window_restore": ("desktop",),  # bring the last dismissed window back (policy/trigger only)
 }
 
 HUD_STATES = ("on", "off")
@@ -253,11 +253,13 @@ class ActionAudit:
 
     def record(self, *, ts: datetime, source: Source, type: str | None, params: Any, status: str,
                targets: dict[str, str] | None = None, batch_id: str | None = None,
-               note: str | None = None) -> None:  # fmt: skip
+               note: str | None = None, **extra: Any) -> None:  # fmt: skip
         entry = {
             "ts": ts.isoformat(), "source": source, "type": type, "params": params, "status": status,
             "targets": targets or {}, "batch_id": batch_id, "note": note,
         }  # fmt: skip
+        # v0.8.3 tools: extra structured keys (tier, call_id, ...); the fixed keys above always win
+        entry.update({k: v for k, v in extra.items() if k not in entry})
         line = json.dumps(entry, ensure_ascii=False, default=repr) + "\n"
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -276,7 +278,7 @@ class ActionAudit:
 class ActionTarget(Protocol):
     """A consumer of actions. `send` returns "delivered" or a failure status; never raises."""
 
-    name: str  # "browser" | "hands"
+    name: str  # "browser" | "desktop"
 
     def send(self, action: Action) -> str: ...
 
