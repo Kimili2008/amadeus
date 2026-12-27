@@ -4,6 +4,7 @@ Everything happens in a temp data dir. The package itself is never part of the r
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -73,16 +74,37 @@ def test_it_says_every_fixed_line_its_own_way(rig):
         assert said != neutral and not speech.isascii() and subtitle.isascii(), key
 
 
+def same_but_for_the_owner(private: str, public: str) -> bool:
+    """Equal byte for byte, except that where the package names its owner the folder says "the user" / "The user".
+
+    A package has no `user_name`, so the owner's name is taken from its id (`local.<owner>.<name>`)."""
+    owner = PID.split(".")[1].capitalize()
+    parts = re.split(rf"\b{re.escape(owner)}\b", private)
+    return re.fullmatch("[Tt]he user".join(map(re.escape, parts)), public) is not None
+
+
+def test_only_the_owners_name_may_differ():
+    owner = PID.split(".")[1].capitalize()
+    private = f"{owner} is up. Ask {owner}'s plan."
+    assert same_but_for_the_owner(private, "The user is up. Ask the user's plan.")
+    for public in ("The user is up. Ask the user's plans.", "The user is up. Ask a user's plan.",
+                   "The user is up.  Ask the user's plan.", "The user is up. Ask the user's plan.\n"):  # fmt: skip
+        assert not same_but_for_the_owner(private, public)
+    assert not same_but_for_the_owner("Ask them.", "Ask the user.")
+
+
 @pytest.mark.skipif(not FOLDER.is_dir(), reason="the old persona folder is gone")
 def test_the_proactive_prompt_is_the_one_of_the_old_folder(rig, tmp_path, log, clock):
-    """The same messages, byte for byte, as with `paths.persona_dir: persona/kurisu`."""
+    """The same messages as with `paths.persona_dir: persona/kurisu`, byte for byte but for the owner's name."""
     cfg = make_config(tmp_path)
     cfg.context.reply_language = "ja-JP"
     batch = make_batch(make_event(EventKind.TIMER, clock.now(), label="stretch"))
     folder = load_persona(FOLDER)
     folder.meta.emotion_tags = list(EMOTION_TAGS)    # the folder has its own list; a package gets the app's
     old, new = (ContextBuilder(cfg, p, log).build(batch, clock.now()) for p in (folder, rig[0].pipeline_persona()))
-    assert [(m.role, m.content) for m in new] == [(m.role, m.content) for m in old]
+    assert [m.role for m in new] == [m.role for m in old]
+    # indexes only: a failure must not print the private text
+    assert [i for i, (n, o) in enumerate(zip(new, old, strict=True)) if not same_but_for_the_owner(n.content, o.content)] == []
 
 
 V1 = load_config().resolve("data/plugins")
