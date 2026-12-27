@@ -29,8 +29,8 @@ final class LockController {
     static let countdownSeconds = 5
     static let studyLength: TimeInterval = 2 * 60 * 60
     static let lateRingWindow: TimeInterval = 30 * 60
-    static let hubBase = "http://127.0.0.1:12394"
-    static let allowed = ["PHONE", "FACETIME", "UNIVERSITY", "CANVAS", "AMADEUS"]
+    static let hubBase = Brand.current.hubBase
+    static let allowed = ["PHONE", "FACETIME", "UNIVERSITY", "CANVAS", Brand.current.name.uppercased()]
 
     struct Running { var kind: String; var start: Date; var end: Date; var blocked: Int }
 

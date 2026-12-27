@@ -70,6 +70,9 @@ class Helper:
             exe = self.target()
         except OSError:
             return None
+        shipped = self.source.parent / "bin" / exe.name   # the packaged app brings it built: a user's Mac has no swiftc
+        if shipped.is_file():
+            return shipped
         if exe.is_file():
             return exe
         self.warm()

@@ -1,7 +1,7 @@
 # Amadeus Lock blocklist (draft v1, 2026-12-04)
 # Categories mirror the Freedom category filters the user uses. Domains marked "from Freedom" were read from
 # the Freedom dashboard tooltips on 2026-12-04. Lines marked "added" are additions for UK/China use.
-# Blocking is per domain (a domain blocks its subdomains); paths like bbc.co.uk/news cannot be blocked alone. Messaging is OFF by default: the user tells Kurisu what to add.
+# Blocking is per domain (a domain blocks its subdomains); paths like bbc.co.uk/news cannot be blocked alone. Messaging is OFF by default: the user says what to add.
 
 modes:
   study:  [social, meta, video, games, time_wasters, shopping, news, politics, sports, blogs, dating, gambling, adult]
@@ -85,4 +85,4 @@ always_allow:
   sites: [university, canvas.university, outlook.office.com, office.com, microsoftonline.com, apple.com, icloud.com,
           openrouter.ai, fish.audio, localhost]
   apps:  [com.apple.mobilephone, com.apple.FaceTime, com.apple.MobileSMS, com.apple.mail, com.apple.systempreferences,
-          com.apple.finder, com.apple.Terminal, com.apple.ActivityMonitor, com.kimi.amadeus]
+          com.apple.finder, com.apple.Terminal, com.apple.ActivityMonitor, com.kimi.amadeus, com.kimi.anagno]

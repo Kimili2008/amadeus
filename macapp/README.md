@@ -48,6 +48,28 @@ DEBUG=1 ./build.sh         # -Onone -g
 
 The script never launches the app. Open it with `open build/Amadeus.app` or copy it to `/Applications`.
 
+## Anagno.app (standalone)
+
+The same sources also build `Anagno.app` (`com.kimi.anagno`), for Macs without this repository, uv or developer tools:
+
+```
+./scripts/package-anagno-dmg.sh      # build-anagno/Anagno.app and build-anagno/Anagno-<version>-arm64.dmg
+```
+
+- It contains Python 3.11, its packages (`scripts/anagno-requirements.txt`, pinned with hashes), the core, its pages and
+  default settings. Only files that git tracks are copied from `core/` and `ui/`.
+- It shares nothing with Amadeus.app except the root lock helper. The hub port is 12494, and settings are in the domain
+  `com.kimi.anagno`. Config, data, plugins, logs and `keys.env` are in `~/Library/Application Support/Anagno`.
+- API keys go into `keys.env` there, then Restart Core in the menu bar. Without a key the app starts, but cannot answer.
+- `Sources/Brand.swift` reads the name, port and folders from Info.plist; `build.sh` writes them (`BRAND=anagno`).
+- The default signature is ad-hoc, which Gatekeeper blocks on other Macs. For other people, sign and notarize:
+
+```
+ANAGNO_SIGN_ID="Developer ID Application: ..." ./scripts/package-anagno-dmg.sh
+xcrun notarytool submit build-anagno/Anagno-<version>-arm64.dmg --keychain-profile <profile> --wait
+xcrun stapler staple build-anagno/Anagno-<version>-arm64.dmg
+```
+
 ## Private assets (logo)
 
 The original logo artwork is not redistributable and is not part of this repository. Without it,

@@ -32,7 +32,8 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     func applicationDidFinishLaunching(_ n: Notification) {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        Log.info("==== Amadeus \(v) (\(b)) launched, pid \(getpid()) ====")
+        Log.info("==== \(Brand.current.name) \(v) (\(b)) launched, pid \(getpid()) ====")
+        if let why = AppPaths.current.seed() { Log.error("could not prepare the data folder: \(why)") }
         buildMainMenu()
 
         companion = CompanionController()
@@ -111,7 +112,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     //   amadeus://menu | amadeus://probe | amadeus://perm | amadeus://miniProbe | amadeus://miniToggle | amadeus://callSim | amadeus://callTest | amadeus://<ui command>?on=1&level=40&section=2&seconds=60&unit=core
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.scheme == "amadeus" { debugHook(url) }
+        for url in urls where url.scheme == Brand.current.urlScheme { debugHook(url) }
     }
 
     private func debugHook(_ url: URL) {
@@ -151,13 +152,13 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     private func buildMainMenu() {
         let main = NSMenu()
         let appItem = NSMenuItem(); main.addItem(appItem)
-        let app = NSMenu(title: "Amadeus")
+        let app = NSMenu(title: Brand.current.name)
         app.addItem(withTitle: "Settings…", action: #selector(menuSettings), keyEquivalent: ",").target = self
         let logs = app.addItem(withTitle: "Show Logs", action: #selector(menuLogs), keyEquivalent: "l")
         logs.keyEquivalentModifierMask = [.command, .option]; logs.target = self
         app.addItem(withTitle: "Export Diagnostics…", action: #selector(menuDiagnostics), keyEquivalent: "").target = self
         app.addItem(.separator())
-        app.addItem(withTitle: "Quit Amadeus", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: "Quit \(Brand.current.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = app
 
         let editItem = NSMenuItem(); main.addItem(editItem)
@@ -235,8 +236,8 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         return [
             "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0",
             "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
-            "bundleId": Bundle.main.bundleIdentifier ?? "com.kimi.amadeus",
-            "logDir": "~/Library/Logs/Amadeus",
+            "bundleId": Bundle.main.bundleIdentifier ?? Brand.current.bundleID,
+            "logDir": (Brand.current.logDir() as NSString).abbreviatingWithTildeInPath,
             "services": supervisor.units.map { $0.json() },
             "mic": ["live": companion.micLive ?? false, "known": micKnown],
             "dim": ["on": dimmer.isOn, "level": dimmer.isOn ? dimmer.level : settings.dimLevel],
@@ -542,7 +543,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
         a.messageText = "Web Inspector"
-        a.informativeText = "The companion web view is inspectable.\n\nSafari ▸ Settings ▸ Advanced ▸ “Show features for web developers”, then Develop ▸ (this Mac) ▸ Amadeus ▸ localhost.\n\nThe settings page is inspectable too."
+        a.informativeText = "The companion web view is inspectable.\n\nSafari ▸ Settings ▸ Advanced ▸ “Show features for web developers”, then Develop ▸ (this Mac) ▸ \(Brand.current.name) ▸ localhost.\n\nThe settings page is inspectable too."
         a.runModal()
     }
 

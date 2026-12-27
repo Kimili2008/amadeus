@@ -27,7 +27,7 @@ final class CallController: NSObject, AVAudioPlayerDelegate {
     static let missedDismissSeconds: TimeInterval = 20
     static let deferMaxAge: TimeInterval = 600
     static let audioExts: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "mp4"]
-    static let studyURL = URL(string: "http://127.0.0.1:12394/study/status")!
+    static let studyURL = URL(string: Brand.current.hubBase + "/study/status")!
 
     let settings = Settings.shared
     weak var companion: CompanionController?

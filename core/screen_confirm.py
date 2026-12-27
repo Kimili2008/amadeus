@@ -117,7 +117,7 @@ def shortcut_kind(line: str, summary: str = "", reason: str = "", verb: str = ""
 
 # AMA-63/64: close / quit steps (Cmd+W, Cmd+Option+W, Cmd+Q, a click on a close / quit control) are classified so
 # the audit can name them, but they never show a card under "risky" or "off" (the user, 2026-12-20). "every" still asks.
-OWN_BUNDLES = frozenset({"com.kimi.amadeus"})
+OWN_BUNDLES = frozenset({"com.kimi.amadeus", "com.kimi.anagno"})
 _cjk = lambda *cps: "".join(map(chr, cps))  # noqa: E731 - ASCII-only source (repo hygiene)
 _QUIT_CJK = (_cjk(0x9000, 0x51FA), _cjk(0x7D42, 0x4E86))  # zh "quit", ja "quit"
 _CLOSE_CJK = (_cjk(0x5173, 0x95ED), _cjk(0x9589, 0x3058, 0x308B))  # zh "close", ja "close"

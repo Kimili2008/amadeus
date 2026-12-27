@@ -164,8 +164,10 @@ struct Blocklist {
     static let cardOrder = ["social", "video", "games", "shopping", "news"]
 
     static func load() -> Blocklist? {
-        let candidates = [Bundle.main.url(forResource: "blocklist", withExtension: "yaml"),
-                          FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Developer/amadeus-app/blocklist.yaml")]
+        var candidates = [Bundle.main.url(forResource: "blocklist", withExtension: "yaml")]
+        #if !STANDALONE
+        candidates.append(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Developer/amadeus-app/blocklist.yaml"))
+        #endif
         for u in candidates.compactMap({ $0 }) {
             if let t = try? String(contentsOf: u, encoding: .utf8), let b = parse(t), !(b.modes["study"] ?? []).isEmpty { return b }
         }

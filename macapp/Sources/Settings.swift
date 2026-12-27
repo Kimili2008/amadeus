@@ -91,11 +91,16 @@ enum KeyNames {
     }
 }
 
-/// All persisted settings. Stored in the "com.kimi.amadeus" defaults domain.
+/// All persisted settings. Stored in the defaults domain of this app (Brand).
 @MainActor
 final class Settings {
     static let shared = Settings()
-    static let suiteName = "com.kimi.amadeus"
+    static let suiteName = Brand.current.defaultsDomain
+    #if STANDALONE
+    static let defaultRingtone = "/System/Library/Sounds/Glass.aiff"
+    #else
+    static let defaultRingtone = "gate-of-steiner.mp3"
+    #endif
 
     let defaults: UserDefaults
 
@@ -117,16 +122,16 @@ final class Settings {
             "supervise.core": true,
             "permissionsDone": false,
             // AMA-23 phone calls
-            "callsEnabled": true,
+            "callsEnabled": Brand.current.isAmadeus,     // elsewhere a call is something the user turns on
             "callWhen.hidden": true,
             "callWhen.mini": true,
             "callWhen.locked": true,
             "callCooldownMinutes": 10,
-            "ringtone": "gate-of-steiner.mp3",
+            "ringtone": Settings.defaultRingtone,
             // LOCK1 study lock
             "proposeLocks": true,
             // NIGHT
-            "lateNightCalls": true,
+            "lateNightCalls": Brand.current.isAmadeus,
         ])
         // IDLE1H: one-time move of the stored value to the new 1 hour default (registered defaults never override it)
         if defaults.object(forKey: "idle1hMigrated") == nil {
@@ -246,7 +251,7 @@ final class Settings {
     }
     /// A file name inside `ringtoneDir`, or an absolute path chosen with the file picker.
     var ringtone: String {
-        get { defaults.string(forKey: "ringtone") ?? "gate-of-steiner.mp3" }
+        get { defaults.string(forKey: "ringtone") ?? Settings.defaultRingtone }
         set { defaults.set(newValue, forKey: "ringtone") }
     }
     /// Private (copyrighted, never bundled) ringtones, read at runtime. Order: defaults key "ringtoneDir",
@@ -264,7 +269,11 @@ final class Settings {
         if let r = AppPaths.current.root {   // BETA-PACK: a beta install has no private ringtones folder
             return URL(fileURLWithPath: r + "/ringtones", isDirectory: true)
         }
+        #if STANDALONE
+        return URL(fileURLWithPath: Brand.current.supportDir() + "/ringtones", isDirectory: true)
+        #else
         return fm.homeDirectoryForCurrentUser.appendingPathComponent("Developer/amadeus-app/private/ringtones", isDirectory: true)
+        #endif
     }
 
     var idleIntervalSeconds: Int {

@@ -15,9 +15,7 @@ final class RotatingLog: @unchecked Sendable {
     }
 
     static var directory: URL {
-        let lib = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library")
-        return lib.appendingPathComponent("Logs/Amadeus", isDirectory: true)
+        URL(fileURLWithPath: Brand.current.logDir(), isDirectory: true)
     }
 
     func write(_ data: Data) {

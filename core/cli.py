@@ -25,14 +25,15 @@ from core.corelog import core_log
 from core.debounce import Debouncer
 from core.dialogue.service import build_dialogue_service, plugin_manager
 from core.hub_auth import HubAuth, read_token
+from core.keys import ensure_key
 from core.onboarding import Onboarding
 from core.plugins.api import PluginApi
 from core.plugins.loader import default_pipeline_persona
 from core.voice.service import build_voice_service
 from core.voice_bridge import VoiceBridge
 from core.events import CalendarPoller, CalendarSource, Event, StubCalendar, TimerSource, UserSpeechSource
-from core.llm.base import ChatMessage, LLMClient
-from core.llm.factory import ConfigError, build_llm, is_placeholder, load_llm_config
+from core.llm.base import ChatMessage, LLMClient, LLMError, LLMResponse
+from core.llm.factory import ConfigError, MissingAPIKeyError, build_llm, is_placeholder, load_llm_config
 from core.llm.fake import FakeLLM
 from core.persona import load_persona, render_prompt, write_prompt
 from core.mac_sources import FrontAppSource, IdleSource
@@ -177,6 +178,32 @@ def build_live_sources(
     return sources
 
 
+class NoKeyLLM:
+    """Stands in for the model until there is an API key (`run --allow-missing-key`): every call fails, and a failed call
+    means silence. The hub, the board and the settings work, so a first launch without a key is not a crash."""
+
+    provider, model = "none", "no-api-key"
+
+    def __init__(self, why: str) -> None:
+        self.why = why
+
+    def complete(self, messages: list[ChatMessage], *, json_mode: bool = True, max_tokens: int = 400,
+                 temperature: float | None = None) -> LLMResponse:  # fmt: skip
+        raise LLMError(self.why)
+
+
+def _configured_llm(cfg: AmadeusConfig, *, allow_missing_key: bool) -> LLMClient:
+    llm_cfg = load_llm_config(cfg.resolve(cfg.llm.config_file))
+    if not allow_missing_key:
+        return build_llm(llm_cfg)
+    ensure_key(llm_cfg.providers[llm_cfg.active].key_env)
+    try:
+        return build_llm(llm_cfg)
+    except MissingAPIKeyError as exc:
+        print(f"warning: {exc}; running without a model until it is set")
+        return NoKeyLLM(str(exc))
+
+
 def cmd_run(
     args: argparse.Namespace,
     *,
@@ -203,7 +230,7 @@ def _run(
             llm = FakeLLM(default=DEFAULT_FAKE_REPLY)
         else:
             try:
-                llm = build_llm(load_llm_config(cfg.resolve(cfg.llm.config_file)))
+                llm = _configured_llm(cfg, allow_missing_key=getattr(args, "allow_missing_key", False))
             except ConfigError as exc:
                 print(f"error: {exc}", file=sys.stderr)
                 return 2
@@ -486,7 +513,8 @@ def start_hub(cfg: AmadeusConfig) -> Hub | None:
                 print(f"warning: hub token not written ({type(exc).__name__}); only /ui pages can call the hub")
             print(f"Hub listening on {hub.url} (SSE /events, state /state)")
             if cfg.ui.renderer == "app":  # UI84S1 gate: serve the bundled app
-                hub.serve_ui(cfg.resolve(cfg.ui.bundle_dir))
+                # a packaged app keeps its pages in the app and its config elsewhere; it says where they are at each start
+                hub.serve_ui(cfg.resolve(os.environ.get("AMADEUS_UI_DIR") or cfg.ui.bundle_dir))
                 print(f"UI: app-native bundle at {hub.url}/ui/")
         except OSError as exc:
             print(f"warning: hub disabled, cannot bind 127.0.0.1:{cfg.hub.port} ({type(exc).__name__}: {exc})")
@@ -593,6 +621,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--llm", choices=["fake", "configured"], default="configured")
     run.add_argument("--console", action="store_true", help="print lines instead of speaking them")
     run.add_argument("--dnd", action="store_true", help="start with manual do-not-disturb on")
+    run.add_argument("--allow-missing-key", action="store_true", help="start without a model when its API key is not set")
     run.add_argument("--max-ticks", type=int, default=None, help=argparse.SUPPRESS)
     run.set_defaults(func=cmd_run)
 

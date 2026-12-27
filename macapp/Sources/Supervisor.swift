@@ -156,7 +156,7 @@ final class Supervisor {
     static let maxRestarts = 3
     // COREHEALTH
     static let coreDir = paths.coreDir
-    nonisolated static let healthURL = URL(string: "http://127.0.0.1:12394/health")!
+    nonisolated static let healthURL = URL(string: Brand.current.hubBase + "/health")!
     nonisolated static let healthTimeout: TimeInterval = 2
     static let hungAfterMisses = 3
     static let coreStartGrace: TimeInterval = 90
@@ -177,12 +177,26 @@ final class Supervisor {
     if [ -n "${AMADEUS_KEYS_FILE:-}" ] && [ -f "$AMADEUS_KEYS_FILE" ]; then set -a; . "$AMADEUS_KEYS_FILE"; set +a; fi
     load_key OPENROUTER_API_KEY || echo "WARNING: OPENROUTER_API_KEY is not set; the LLM will fail (401)"
     load_key FISH_API_KEY || echo "WARNING: FISH_API_KEY is not set; a voice of Fish Audio will not speak"
-    cd "${AMADEUS_CORE_DIR:-$HOME/Developer/amadeus}" || exit 1
+    cd "$AMADEUS_CORE_DIR" || exit 1
     echo "---- Amadeus app: starting core (uv run amadeus run) ----"
     exec uv run --no-sync amadeus run
     """
 
-    let core = ServiceUnit(id: "core", name: "CORE", port: 12394)
+    /// AMA-143: the core inside the app, run by the Python inside the app. Keys come from keys.env (the core itself also asks
+    /// ~/.zshrc for one that is missing). No .pyc is ever written into the app: that would break its signature.
+    static let bundledScript = """
+    set -u
+    unset PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE VIRTUAL_ENV
+    if [ -f "$AMADEUS_KEYS_FILE" ]; then set -a; . "$AMADEUS_KEYS_FILE"; set +a; fi
+    cd "$AMADEUS_CORE_DIR" || exit 1
+    echo "---- starting the bundled core ----"
+    exec "$AMADEUS_PYTHON" -P -s -B -m core --config "$AMADEUS_CORE_DIR/config/amadeus.yaml" run --allow-missing-key
+    """
+
+    /// The one port this app starts, watches and cleans up.
+    nonisolated static let hubPort = Brand.current.hubPort
+
+    let core = ServiceUnit(id: "core", name: "CORE", port: Supervisor.hubPort)
     var units: [ServiceUnit] { [core] }
 
     var onChange: (() -> Void)?
@@ -230,7 +244,7 @@ final class Supervisor {
 
     private func beginPolling() {
         guard !quitting, timer == nil else { return }
-        Log.info("supervisor: attach-first probe of :12394")
+        Log.info("supervisor: attach-first probe of :\(Supervisor.hubPort)")
         tick()
         timer = Timer.scheduledTimer(withTimeInterval: Supervisor.pollInterval, repeats: true) { _ in
             MainActor.assumeIsolated { self.tick() }
@@ -240,7 +254,8 @@ final class Supervisor {
     // MARK: LAUNCHRESTART: stop an old core at launch
 
     /// Ports whose processes are never touched.
-    nonisolated static let protectedPorts: [UInt16] = [7769, 8880]
+    /// AMA-143: for any other app that includes the core of Amadeus.
+    nonisolated static let protectedPorts: [UInt16] = [7769, 8880] + (hubPort == Brand.amadeus.hubPort ? [] : [Brand.amadeus.hubPort])
 
     private struct PS { let pid: Int32; let ppid: Int32; let pgid: Int32; let cmd: String }
 
@@ -278,10 +293,10 @@ final class Supervisor {
     }
 
     /// Blocking (run off the main thread). Returns a one-line log summary.
-    /// No lock running -> SIGTERM (then SIGKILL) the listener on :12394, its descendants, and its
+    /// No lock running -> SIGTERM (then SIGKILL) the listener on this app's own port (Brand.hubPort), its descendants, and its
     /// `uv run` / start-all.sh parents; wait up to 15 s for the port to free. Never touches :7769 / :8880.
     nonisolated static func freshStartCleanup() -> String {
-        let targets = listeningPIDs(port: 12394)
+        let targets = listeningPIDs(port: hubPort)
         if targets.isEmpty { return "no old core listening; nothing to stop" }
         let helper = LockHelper.status()
         if helper.locked {
@@ -346,12 +361,12 @@ final class Supervisor {
         }
         deadline = Date().addingTimeInterval(15)
         while Date() < deadline {
-            if listeningPIDs(port: 12394).isEmpty {
+            if listeningPIDs(port: hubPort).isEmpty {
                 return "stopped \(list.count) process(es)\(killed ? " (SIGKILL needed)" : ""); port free, starting fresh"
             }
             usleep(250_000)
         }
-        return "stopped old processes but :12394 is still busy after 15 s; the normal supervisor logic takes over"
+        return "stopped old processes but :\(hubPort) is still busy after 15 s; the normal supervisor logic takes over"
     }
 
     // MARK: probing
@@ -482,12 +497,12 @@ final class Supervisor {
             }
             u.state = .hung
             u.detail = "no /health answer"
-            u.errText = "The core accepts connections on :12394 but does not answer /health."
+            u.errText = "The core accepts connections on :\(Supervisor.hubPort) but does not answer /health."
             if coreGaveUp { markGaveUp(); return }
             if u.owned {
                 restartOwnedCore(why: "hung")
             } else {
-                u.note = "attached — Amadeus asks before restarting it"
+                u.note = "attached — \(Brand.current.name) asks before restarting it"
                 askAttachedHung(now: now)
             }
             return
@@ -501,7 +516,7 @@ final class Supervisor {
             coreMisses += 1
             Log.warn("core health: port vanished while process alive (\(coreMisses))")
             if coreMisses < Supervisor.hungAfterMisses && !coreHung {
-                u.state = .starting; u.detail = "no :12394 (\(coreMisses))"
+                u.state = .starting; u.detail = "no :\(Supervisor.hubPort) (\(coreMisses))"
                 return
             }
             if !coreHung {
@@ -510,12 +525,12 @@ final class Supervisor {
             }
             u.state = .hung
             u.detail = "port vanished"
-            u.errText = "The core process is alive but :12394 no longer accepts connections."
+            u.errText = "The core process is alive but :\(Supervisor.hubPort) no longer accepts connections."
             if coreGaveUp { markGaveUp(); return }
             if coreWasOwned || coreProcAlive {
                 restartOwnedCore(why: "hung (port vanished)")
             } else {
-                u.note = "attached — Amadeus asks before restarting it"
+                u.note = "attached — \(Brand.current.name) asks before restarting it"
                 askAttachedHung(now: now)
             }
             return
@@ -533,7 +548,7 @@ final class Supervisor {
                 u.state = .starting; u.detail = "core " + Supervisor.short(age); u.owned = true
                 return
             }
-            Log.warn("core: owned core pid \(c.pid) has no :12394 after \(Int(age)) s")
+            Log.warn("core: owned core pid \(c.pid) has no :\(Supervisor.hubPort) after \(Int(age)) s")
             restartOwnedCore(why: "no port after \(Int(age)) s")
             return
         }
@@ -577,7 +592,7 @@ final class Supervisor {
         if pid == nil, let last = lastCorePID, Supervisor.pidAlive(last) { pid = last }   // port vanished, process alive
         let group = coreProcAlive ? coreProc : nil
         if (core.listening || coreSeenListening) && pid == nil && group == nil {
-            Log.error("core: cannot find the pid listening on :12394; not starting a second core")
+            Log.error("core: cannot find the pid listening on :\(Supervisor.hubPort); not starting a second core")
             return
         }
         guard pid != nil || group != nil else { completion(); return }
@@ -630,15 +645,18 @@ final class Supervisor {
         check()
     }
 
-    /// `uv run amadeus run` in ~/Developer/amadeus, own process group, output to core-supervised.log.
+    /// `uv run amadeus run` in the core folder, or the bundled Python with the bundled core; own process group, output to core-supervised.log.
     private func spawnCore() {
         guard !quitting else { return }
+        if let why = Supervisor.paths.seed() {   // also when the user has removed the folder while the app runs
+            Log.error("core: could not prepare \(Supervisor.coreDir): \(why)")
+        }
         guard FileManager.default.fileExists(atPath: Supervisor.coreDir) else {
             core.state = .error; core.detail = "no repo"; core.errText = "\(Supervisor.coreDir) not found."
             onChange?(); return
         }
-        Log.coreSupervised.line("---- Amadeus: starting the core ----")
-        guard let p = Supervisor.spawn(executable: "/bin/bash", args: ["-c", Supervisor.coreScript],
+        Log.coreSupervised.line("---- \(Brand.current.name): starting the core ----")
+        guard let p = Supervisor.spawn(executable: "/bin/bash", args: ["-c", Supervisor.paths.bundled == nil ? Supervisor.coreScript : Supervisor.bundledScript],
                                        cwd: Supervisor.coreDir, log: Log.coreSupervised, extraEnv: Supervisor.childEnv) else {
             Log.error("core: posix_spawn of the core failed")
             return
@@ -647,7 +665,7 @@ final class Supervisor {
         p.onExit = { [weak self] proc in
             guard let self else { return }
             Log.info("core: owned core pid \(proc.pid) ended: \(proc.exitDescription)")
-            Log.coreSupervised.line("---- Amadeus: core \(proc.exitDescription) ----")
+            Log.coreSupervised.line("---- \(Brand.current.name): core \(proc.exitDescription) ----")
             self.lastCoreExit = proc.exitDescription
             if self.coreProc === proc { self.coreProc = nil }
             if !self.quitting { self.tick() }
@@ -674,7 +692,7 @@ final class Supervisor {
                 NSApp.activate(ignoringOtherApps: true)
                 let a = NSAlert()
                 a.messageText = "Core not responding"
-                a.informativeText = "The core on port 12394 has stopped answering. Restart it?"
+                a.informativeText = "The core on port \(Supervisor.hubPort) has stopped answering. Restart it?"
                 a.addButton(withTitle: "Restart")
                 a.addButton(withTitle: "Not now")
                 let restart = a.runModal() == .alertFirstButtonReturn
@@ -711,7 +729,7 @@ final class Supervisor {
         if !Settings.shared.supervise("core") { Settings.shared.setSupervise("core", true) }
         let u = core
         if u.listening && !u.owned && !coreHung {
-            alert("CORE is attached", "CORE on :12394 was started outside Amadeus and is answering, so the app does not kill it.\nRestart it from the terminal it runs in.")
+            alert("CORE is attached", "CORE on :\(Supervisor.hubPort) was started outside \(Brand.current.name) and is answering, so the app does not kill it.\nRestart it from the terminal it runs in.")
             onChange?()
             return
         }
@@ -815,6 +833,14 @@ final class Supervisor {
         var e = ["AMADEUS_CORE_DIR": paths.coreDir, "AMADEUS_FILLER_DIR": paths.fillerDir]
         if let r = paths.root { e["AMADEUS_HOME"] = r }
         if let k = paths.keysFile { e["AMADEUS_KEYS_FILE"] = k }
+        if let b = paths.bundled {
+            e["AMADEUS_PYTHON"] = b.python
+            e["AMADEUS_UI_DIR"] = b.webUI
+            e["PYTHONDONTWRITEBYTECODE"] = "1"
+            e["PYTHONNOUSERSITE"] = "1"
+            e["PYTHONUNBUFFERED"] = "1"
+            e["MPLCONFIGDIR"] = paths.coreDir + "/data/cache/matplotlib"
+        }
         return e
     }
 

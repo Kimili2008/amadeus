@@ -5,7 +5,7 @@ enum CoreHub {
     static func request(_ url: URL, timeout: TimeInterval = 3) -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         let path = AppPaths.current.coreDir + "/data/state/hub-token"
-        if url.host == "127.0.0.1", url.port == 12394,
+        if url.host == "127.0.0.1", url.port == Int(Brand.current.hubPort),
            let token = try? String(contentsOfFile: path, encoding: .utf8) {
             request.setValue(token.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "X-Anagno-Token")
         }
@@ -13,7 +13,7 @@ enum CoreHub {
     }
 
     static func post(_ path: String, _ body: [String: Any]) {
-        guard let url = URL(string: "http://127.0.0.1:12394/" + path) else { return }
+        guard let url = URL(string: Brand.current.hubBase + "/" + path) else { return }
         var request = self.request(url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -23,7 +23,7 @@ enum CoreHub {
 }
 
 final class HubClient: NSObject, URLSessionDataDelegate {
-    static let url = URL(string: "http://127.0.0.1:12394/events")!
+    static let url = URL(string: Brand.current.hubBase + "/events")!
 
     var onAction: (([String: Any]) -> Void)?
 

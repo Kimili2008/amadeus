@@ -91,7 +91,7 @@
         err ? { id: "core", name: "CORE", port: 12394, state: "error", owned: true, pid: null, uptime: null, restarts: 3, supervise: true, detail: "exit 1", errText: "piper_tts not found.\nRestarted 3× in 10 min, then gave up." }
             : { id: "core", name: "CORE", port: 12394, state: "running", owned: true, pid: 48207, uptime: 8040, restarts: 0, supervise: true, detail: "" },
       ],
-      launcher: { pid: 48190, running: true, script: "~/Developer/kurisu-tts/start-all.sh" },
+      launcher: { pid: 48190, running: true, script: "~/Developer/start-all.sh" },
       mic: { live: true, known: true },
       dim: { on: true, level: 40 },
       clickThrough: false, onTop: false, visible: true,
@@ -123,11 +123,11 @@
       },
       calls: { // AMA-23
         enabled: true, when: { hidden: true, mini: true, locked: true }, cooldownMin: 10, ringSeconds: 37,
-        ringtone: "gate-of-steiner.mp3", previewing: AM.param("preview") === "1", phase: "idle", deferred: false, lastRing: "23:41",
-        dir: "~/Developer/amadeus-app/private/ringtones", dirOk: true,
+        ringtone: "ring-one.mp3", previewing: AM.param("preview") === "1", phase: "idle", deferred: false, lastRing: "23:41",
+        dir: "~/ringtones", dirOk: true,
         ringtones: [
-          { id: "beginning-of-fight.mp3", name: "beginning-of-fight.mp3", dur: "0:37" },
-          { id: "gate-of-steiner.mp3", name: "gate-of-steiner.mp3", dur: "0:38" },
+          { id: "ring-two.mp3", name: "ring-two.mp3", dur: "0:37" },
+          { id: "ring-one.mp3", name: "ring-one.mp3", dur: "0:38" },
         ],
       },
       perms: { mic: AM.param("mic") || "granted", ax: AM.param("ax") || "needed", cal: AM.param("cal") || "notDetermined" },

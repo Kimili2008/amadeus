@@ -108,7 +108,8 @@ def child_env() -> dict[str, str]:
 _PROTECTED_HOME = (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config/gh", ".config/gcloud", ".netrc",
                    ".zshrc", ".zshenv", ".zprofile", ".bashrc", ".bash_profile", ".profile", ".git-credentials",
                    ".npmrc", ".pypirc", "Library/Keychains", "Library/Cookies", "Library/LaunchAgents",
-                   "Library/Application Support/Amadeus", "Library/Application Support/Google/Chrome",
+                   "Library/Application Support/Amadeus", "Library/Application Support/Anagno",
+                   "Library/Application Support/Google/Chrome",
                    "Library/Safari", "Library/Messages", "Library/Mail")  # fmt: skip
 _SECRET_FILE = re.compile(r"(?i)(?:^|/)(?:\.env(?:\.[\w.-]+)?|id_[a-z0-9]+|[^/]*(?:secret|credential|password|"
                           r"passwd|token|keychain)[^/]*|[^/]*\.(?:pem|key|p12|pfx|keychain-db))$")  # fmt: skip

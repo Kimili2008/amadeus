@@ -9,7 +9,7 @@ enum Diagnostics {
     static func export() {
         let fm = FileManager.default
         let stamp: String = { let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; return f.string(from: Date()) }()
-        let name = "Amadeus-diagnostics-\(stamp)"
+        let name = "\(Brand.current.name)-diagnostics-\(stamp)"
         let tmp = fm.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         try? fm.removeItem(at: tmp)
         try? fm.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -46,16 +46,16 @@ enum Diagnostics {
 
         let info = Bundle.main.infoDictionary ?? [:]
         let os = ProcessInfo.processInfo.operatingSystemVersionString
-        var v = "Amadeus \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))\n"
+        var v = "\(Brand.current.name) \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))\n"
         v += "macOS \(os), \(Self.arch())\n"
-        v += "layout: \(paths.beta ? "beta" : "developer")\n"
+        v += "layout: \(paths.layout)\n"
         if let r = paths.root, let b = try? String(contentsOfFile: r + "/VERSION", encoding: .utf8) { v += "beta package: \(b)" }
         if let core = try? String(contentsOfFile: paths.coreDir + "/pyproject.toml", encoding: .utf8),
            let line = core.split(separator: "\n").first(where: { $0.hasPrefix("version") }) { v += "core \(line)\n" }
         try? v.write(to: tmp.appendingPathComponent("versions.txt"), atomically: true, encoding: .utf8)
 
         // settings without anything key-like
-        let dom = UserDefaults.standard.persistentDomain(forName: "com.kimi.amadeus") ?? [:]
+        let dom = UserDefaults.standard.persistentDomain(forName: Brand.current.defaultsDomain) ?? [:]
         let lines = dom.keys.sorted().compactMap { k -> String? in
             let low = k.lowercased()
             if ["key", "token", "secret", "password"].contains(where: { low.contains($0) }) && !low.hasPrefix("hotkey") { return nil }

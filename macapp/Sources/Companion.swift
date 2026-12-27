@@ -37,7 +37,7 @@ final class CompanionWebView: WKWebView {
 /// The companion: the core web UI. A normal macOS window, and borderless only while it is a small thing on the desktop.
 @MainActor
 final class CompanionController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
-    static let pageURL = URL(string: "http://127.0.0.1:12394/ui/?embed")!
+    static let pageURL = URL(string: Brand.current.hubBase + "/ui/?embed")!
     static let defaultSize = NSSize(width: 480, height: 820)
 
     let window: CompanionWindow
@@ -143,7 +143,7 @@ final class CompanionController: NSObject, NSWindowDelegate, WKNavigationDelegat
             window.makeFirstResponder(webView)
             Log.info("window: \(bare ? "borderless" : "titled")")
         }
-        window.title = dev ? "Amadeus — companion (dev mode)" : "Amadeus"
+        window.title = dev ? "\(Brand.current.name) — companion (dev mode)" : Brand.current.name
         window.titleVisibility = dev ? .visible : .hidden
         window.titlebarAppearsTransparent = !dev
         window.isOpaque = !bare
@@ -273,7 +273,7 @@ final class CompanionController: NSObject, NSWindowDelegate, WKNavigationDelegat
     private func connect() {
         retryTimer?.invalidate()
         DispatchQueue.global(qos: .userInitiated).async {
-            let up = Supervisor.probe(port: 12394)
+            let up = Supervisor.probe(port: Brand.current.hubPort)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     if up { self.loadPage() } else { self.showPlaceholder(); self.scheduleRetry() }
@@ -431,7 +431,7 @@ final class CompanionController: NSObject, NSWindowDelegate, WKNavigationDelegat
                  type: WKMediaCaptureType, decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) {
         let local = origin.host == "localhost" || origin.host == "127.0.0.1"
         // Each is opened only by its own button on the page; macOS asks the user the first time (Info.plist).
-        let ok = local && origin.port == 12394 && frame.isMainFrame && (type == .microphone || type == .camera)
+        let ok = local && origin.port == Int(Brand.current.hubPort) && frame.isMainFrame && (type == .microphone || type == .camera)
         Log.info("media capture request from \(origin.protocol)://\(origin.host):\(origin.port) type \(type.rawValue) -> \(ok ? "grant" : "deny")")
         decisionHandler(ok ? .grant : .deny)
     }
@@ -441,7 +441,7 @@ final class CompanionController: NSObject, NSWindowDelegate, WKNavigationDelegat
         return h == "localhost" || h == "127.0.0.1"
     }
     private func isCompanion(_ url: URL?) -> Bool {
-        guard let url, url.scheme == "http", url.host == "127.0.0.1", url.port == 12394 else { return false }
+        guard let url, url.scheme == "http", url.host == "127.0.0.1", url.port == Int(Brand.current.hubPort) else { return false }
         return url.path == "/ui" || url.path.hasPrefix("/ui/")   // URL.path drops the last slash of "/ui/"
     }
 
@@ -449,7 +449,7 @@ final class CompanionController: NSObject, NSWindowDelegate, WKNavigationDelegat
 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
         let o = message.frameInfo.securityOrigin
-        guard o.host == "127.0.0.1", o.port == 12394, message.frameInfo.isMainFrame else { return }
+        guard o.host == "127.0.0.1", o.port == Int(Brand.current.hubPort), message.frameInfo.isMainFrame else { return }
         if let body = message.body as? [String: Any], body["type"] as? String == "orb" {
             let x = body["x"] as? Double ?? 0, y = body["y"] as? Double ?? 0
             orbRect = CGRect(x: x - 80, y: y - 80, width: 160, height: 160)

@@ -1,0 +1,22 @@
+# Runtime packages of the Python inside Anagno.app (AMA-143). Lock them into anagno-requirements.txt with:
+#   uv pip compile macapp/scripts/anagno-requirements.in --python-version 3.11 --python-platform aarch64-apple-darwin \
+#     --generate-hashes --only-binary :all: --no-header --no-annotate -o macapp/scripts/anagno-requirements.txt
+# the core (pyproject.toml)
+pydantic>=2
+pyyaml
+sympy>=1.14
+matplotlib>=3.9
+schemdraw>=0.19
+pygments>=2.18
+numpy
+# LLM providers (core/llm/providers); google-genai brings httpx and websockets
+openai
+anthropic
+google-genai
+# Anki packages in the newest format (core/anki_import.py)
+zstandard
+# voice and network helpers; the core has its own Edge voice client (core/voice/edge.py)
+edge-tts
+aiohttp
+websockets
+httpx

@@ -33,6 +33,7 @@ final class FocusShortcut {
     }
 
     private func offerIfNeeded(reason: String) {
+        guard Brand.current.isAmadeus else { return }   // another app ships no shortcut to offer
         Task.detached {
             let installed = Self.isInstalled()
             await MainActor.run {

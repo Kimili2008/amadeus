@@ -19,8 +19,7 @@ final class CalendarService {
     // MARK: snapshot for the Amadeus core (AMA-20)
     // The core never touches EventKit (no TCC for Python); it only reads this file.
 
-    static let snapshotURL: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/Amadeus/calendar.json")
+    static let snapshotURL: URL = URL(fileURLWithPath: Brand.current.supportDir() + "/calendar.json")
 
     /// Export now and every 60 s (also on EKEventStoreChanged, selection change, access change).
     func startExporting() {
